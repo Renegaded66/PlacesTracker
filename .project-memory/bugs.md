@@ -32,10 +32,17 @@
 5. Sheet-Starts: Feed HALF 0.4 / Peek 120dp; Detail HALF (dynamisch:
    (80dp-Chrome+400dp-Hero)/ScreenH, coerce 0.5..0.9) / Peek 88dp;
    hideable=false; COLLAPSED = unterste Position, HALF = Ratio-Start.
-6. **Markergrößen (User-Wunsch 15.09.)**: Einzel-Vorschaubilder 128px
-   (doppelt von 64), Cluster 30px (ca. 2/3 von 44) mit verkleinertem,
-   geklemmtem Count-Badge. createRoundImage(size) = sichtbarer Kreisdurchmesser,
-   Canvas = size+24, Billboard = Canvas 1:1.
+6. **Markergrößen (User-Wunsch 15.09.)**: Foto-Vorschauen 160px (128+20%),
+   Cluster 30px (ca. 2/3 von 44) mit verkleinertem, geklemmtem Count-Badge.
+   createRoundImage(size) = sichtbarer Kreisdurchmesser, Canvas = size+24,
+   Billboard = Canvas 1:1. Diary-Icon: DIARY_CANVAS 72px (KEIN 152px-Stretch)
+   + Fallback-Punkt undefined. Trip-Detail-Stops: Platzhalter-Punkt 40px bis
+   Foto-Billboard lädt.
 7. **Schwarzer Balken Detail-Sheet-Kante**: Fragment-Root opak (colorSurface statt
    windowBackground/transparent) + WebView-Höhe +2px Überlappung — die 2px sind
    unter dem Sheet unsichtbar, schließen aber die asynchrone onSlide-Lücke.
+8. **Back-Hierarchie inline**: TripStop = handleBack() (Stack-Pop → Trip-Detail,
+   sonst closeDetail). Entry/TripDetail = closeDetail() (Dashboard).
+   **Drag-Handle-Falle**: BottomSheetDragHandleView als letztes Kind (oberste
+   Z-Ordnung) mit match_parent schluckt Toolbar-Taps (Pfeil) als Drag → Handle
+   64dp schmal + mittig setzen, nie über die Toolbar breit ziehen.
