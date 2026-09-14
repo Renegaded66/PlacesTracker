@@ -284,26 +284,32 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     viewer.dataSources.add(markerDataSource);
 
     // Einheitliche Markergröße: Erlebnisse (Foto-Billboards), Trip-Stops und
-    // Diary-Icons — alle Vorschaubilder gleich groß (112px sichtbar; 136px
-    // Canvas 1:1). Das entspricht im Dashboard der als gut empfundenen
-    // Vorschau-Größe (~136px effektiv, Fern-Faktor 1.0).
+    // Diary-Icons — alle Vorschaubilder gleich groß.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
     const MARKER_SIZE = 112;  // sichtbarer Durchmesser aller Vorschau-Marker
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
-    // KONSTANTE Distanz-Kompensation (wie im bewährten Stand 66b1d94, nur auf die
-    // echten Kameradistanzen abgestimmt): Bei Nah-Kamera (Trip-Zoom ~175 km) wirken
-    // feste Pixel riesig, deshalb dort kleiner (Faktor 0.85 → ~116px effektiv),
-    // im Dashboard-Überblick (14.000 km) volle Größe (Faktor 1.0 → 136px).
-    // Der Faktor ändert sich NUR mit der Kameradistanz (kein dynamisches Setzen,
-    // kein CallbackProperty) → kein Flackern, kein Verschwinden.
-    const MARKER_SBD = new Cesium.NearFarScalar(1000, 0.85, 5000000, 1.0);
-    // Cluster: sichtbar ca. 2/3 der früheren Cluster-Größe (44 → 30), damit
-    // gebündelte Marker als kompakte Mini-Vorschau wirken statt als Übergröße.
-    // KEIN scaleByDistance: Cluster existieren nur bei Überlappung und lösen sich
-    // beim Heranzoomen auf; ein Override würde das Clustering-Rendering brechen.
+    // 🌟 Konstante Bildflächen-Kompensation, KALIBRIERT (nicht geraten):
+    // Billboard-Pixel sind SCREEN-SPACE — 136px bleiben 136px, egal wie nah die
+    // Kamera steht. Dashboard (14.000 km): Stops liegen gebündelt als 30px-
+    // Cluster vor ("passend"). Trip-Klick: viewer.zoomTo(polyline) fliegt per
+    // Bounding-Sphere der Route auf ~15-25 km heran → dieselben 136px-Kreise
+    // dominieren die Stadtansicht = "komplett überdimensioniert".
+    // Kalibrierung (linear, Faktor = 0.35 + 0.65·clamp((d-20km)/(10M-20km))):
+    //   d = 14.000 km (Dashboard) → 1.00 → 136px  (Referenz: User "passt")
+    //   d =  1.000 km (Land)      → 0.41 →  56px
+    //   d =    175 km (Region)    → 0.36 →  49px
+    //   d =     19 km (Trip-Zoom) → 0.35 →  48px  (kompakt, wie beim Ziehen)
+    // NEAR=20 km: darunter konstant 48px (auch Mini-Trips/Pickermode stabil).
+    // Statisch am Konstruktor — dynamisches Nachsetzen (fix10) machte Marker
+    // unsichtbar; das bleibt verboten (Geräte-Regel).
+    const MARKER_SBD = new Cesium.NearFarScalar(20000, 0.35, 10000000, 1.0);
+    // Cluster: sichtbar ca. 2/3 der früheren Image-Größe. Billboard = Canvas:
+    // createRoundImage(size) zeichnet INTERN size+24 (Tipp-Rand) → Billboard
+    // muss CLUSTER_SIZE+24 sein, sonst skaliert der Kreis klein.
+    // KEIN scaleByDistance: Cluster lösen sich beim Heranzoomen auf.
     const CLUSTER_SIZE = 30;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
 
@@ -354,11 +360,36 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     }
 
     function getDiaryIcon(color) {
-        const path = svgPaths['book'];
-        // r=23.5 + 1px Stroke = exakt 48px Gesamtdurchmesser — identisch zum 48px-Foto-Marker
-        // (fill=48) und zum 48px-Stop-Punkt. Vorher (r=22, stroke 2) war das Buch-Icon 2px kleiner.
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="23.5" fill="${color}" stroke="#ffffff" stroke-width="1"/><path d="${path}" fill="#ffffff" transform="translate(12,12) scale(1)"/></svg>`;
-        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        // 🌟 Canvas-gerendert mit IDENTISCHER Geometrie zum Foto-Marker:
+        // MARKER_SIZE sichtbarer Kreis + 4px weißer Rand + 12px transparenter
+        // Tipp-Rand (= MARKER_CANVAS, Billboard zeigt es 1:1). Vorher: SVG mit
+        // 48er-viewBox wurde auf die volle Billboard-Breite gestreckt — der
+        // Kreis füllte 133px statt 112px und hatte KEINEN Rand → wirkte
+        // "massiv zu groß" neben den Fotos. Jetzt: buchstäblich dieselbe
+        // Kreisgröße wie jedes Foto (deterministisch, kein SVG-Scaling).
+        const size = MARKER_CANVAS;
+        const c = document.createElement('canvas');
+        c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+        const cc = size / 2, r = MARKER_SIZE / 2;
+        // Glow wie bei Fotos (weicher Schatten in Typfarbe)
+        ctx.save();
+        ctx.beginPath(); ctx.arc(cc, cc, r + 1, 0, Math.PI * 2);
+        ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill();
+        ctx.restore();
+        // Solider Kreis + weißer Rand wie Fotos
+        ctx.beginPath(); ctx.arc(cc, cc, r, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+        // Buch-Glyph (24x24 Einheiten) auf ~62% des Kreises, zentriert
+        const gs = (r * 2 * 0.62) / 24;
+        ctx.save();
+        ctx.translate(cc - 12 * gs, cc - 12 * gs);
+        ctx.scale(gs, gs);
+        ctx.fillStyle = "#ffffff";
+        try { ctx.fill(new Path2D(svgPaths['book'])); } catch (e) {}
+        ctx.restore();
+        return c.toDataURL("image/png");
     }
 
     function hidePopup() {
