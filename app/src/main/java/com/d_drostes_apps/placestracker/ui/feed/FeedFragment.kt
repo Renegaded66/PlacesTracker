@@ -289,11 +289,12 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             false // nicht konsumieren: WebView behält Globe-Pan/Rotate
         }
         
-        // Handle Back Press to close details
+        // Handle Back Press to close details — Zurück = immer direkt zum Dashboard,
+        // egal wie tief der Inline-Stack ist (Pfeil und System-Back identisch).
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (detailContainer.isVisible) {
-                    handleBack()
+                    closeDetail()
                 } else {
                     isEnabled = false
                     requireActivity().onBackPressed()

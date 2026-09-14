@@ -326,20 +326,12 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     }
 
     // Fade-in-Helfer: lassen Marker beim Erscheinen sanft einblenden (alpha 0→1).
+    // Achtung: NUR für point.color/point.outlineColor verwenden. Billboard.color
+    // darf NICHT moduliert werden (Geräte-Beweis: macht Marker unsichtbar).
     function fadeInAlpha(seconds) {
         markFadeActive(seconds);
         const start = Date.now();
         return new Cesium.CallbackProperty(() => easedProgress(seconds, start), false);
-    }
-    // Billboard-/Cluster-Farben brauchen ein COLOR, kein Alpha-Number: fadeInAlpha
-    // liefert nur eine Zahl, damit verweigert Cesium das Zeichnen — Foto-Marker,
-    // Diary-Icons und Transport-Icons blieben unsichtbar (nur der Farb-Punkt zeigte
-    // sich). Dieser Helfer liefert dasselbe Alpha als weißes Color (Weiß = neutral,
-    // die Bild-Pixel sind unabhängig davon im Billboard gespeichert).
-    function fadeInWhiteAlpha(seconds) {
-        markFadeActive(seconds);
-        const start = Date.now();
-        return new Cesium.CallbackProperty(() => Cesium.Color.WHITE.withAlpha(easedProgress(seconds, start)), false);
     }
     function fadeInColor(cssColor, seconds) {
         markFadeActive(seconds);
@@ -369,9 +361,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 // 🌟 Sanftes Einblenden statt hartem Erscheinen (0.4s, alpha 0→1)
                 cluster._fadeStart = Date.now();
                 markFadeActive(0.4);
-                cluster.billboard.color = new Cesium.CallbackProperty(() => {
+                // Kein color-Callback am Cluster-Billboard (Geräte-Beweis: Billboard-
+                // color-Modulation macht die Marker unsichtbar — siehe crossFade).
+                cluster.billboard.scale = new Cesium.CallbackProperty(() => {
                     const t = Math.min((Date.now() - cluster._fadeStart) / 400, 1);
-                    return Cesium.Color.WHITE.withAlpha(1 - Math.pow(1 - t, 3));
+                    return 0.2 + 0.8 * (1 - Math.pow(1 - t, 3));
                 }, false);
                 viewer.scene.requestRender();
             }
@@ -556,6 +550,13 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     // Gemeinsamer Foto-Fade: Point (Farb-Punkt) blendet aus, während das
     // Foto-Billboard einblendet und sanft hineinschaltet (0.45s, easeOutCubic).
     // So erscheint jedes Icon weich — ohne hartes Umschalten Punkt→Foto.
+    //
+    // WICHTIG (Geräte-Beweis): KEINE color-Modulation am Billboard! 66b1d94
+    // (nachweislich funktionierender Stand) zeichnete die Fotos ohne billboard.color;
+    // 928ad11 fügte color-Callbacks hinzu, seitdem sind auf dem Gerät ALLE
+    // Vorschaubilder verschwunden — auch mit korrektem Cesium.Color-Objekt.
+    // Der Fade läuft stattdessen über scale (unten im Callback), der Point-Fade
+    // hier über point.color/point.outlineColor.
     function crossFadePointToPhoto(entity, imageUrl, borderColor) {
         const photoSeconds = 0.45;
         const appearStart = Date.now();
@@ -577,7 +578,6 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
             disableDepthTestDistance: Number.POSITIVE_INFINITY,
             scaleByDistance: ICON_SCALE_DISTANCE,
-            color: fadeInWhiteAlpha(photoSeconds),
             scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(photoSeconds, appearStart), false)
         };
         viewer.scene.requestRender();
@@ -615,7 +615,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 }
             });
         } else if (item.type === "diary") {
-            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (sanft einblendend)
+            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (sanft einblendend).
+            // Kein color am Billboard (Geräte-Beweis: 66b1d94 zeichnete ohne color,
+            // 928ad11 mit color-Callback machte alles unsichtbar — siehe crossFade).
+            const diaryStart = Date.now();
+            markFadeActive(0.5);
             entity.billboard = {
                 image: getDiaryIcon(typeColor),
                 width: MARKER_BILLBOARD,
@@ -624,7 +628,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 scaleByDistance: ICON_SCALE_DISTANCE,
-                color: fadeInWhiteAlpha(0.5)
+                scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(0.5, diaryStart), false)
             };
             entity.point = undefined;
         }
@@ -705,7 +709,7 @@ window.setTripPath = function(data) {
                 if (prevPos && item.transportMode && svgPaths[item.transportMode]) {
                     const midPos = Cesium.Cartesian3.lerp(prevPos, pos, 0.5, new Cesium.Cartesian3());
                     const maxVisibility = Math.max(Cesium.Cartesian3.distance(prevPos, pos) * 4.0, 50000.0);
-                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility), color: fadeInWhiteAlpha(0.45) } }));
+                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility), scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(0.45, Date.now()), false) } }));
                 }
                 if (!item.isMini) {
 
