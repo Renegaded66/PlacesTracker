@@ -284,15 +284,26 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     viewer.dataSources.add(markerDataSource);
 
     // Einheitliche Markergröße: Erlebnisse (Foto-Billboards), Trip-Stops und
-    // Diary-Icons — alle Vorschaubilder gleich groß.
+    // Diary-Icons — alle Vorschaubilder gleich groß (112px sichtbar; 136px
+    // Canvas 1:1). Das entspricht im Dashboard der als gut empfundenen
+    // Vorschau-Größe (~136px effektiv, Fern-Faktor 1.0).
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_SIZE = 128;  // sichtbarer Durchmesser aller Vorschau-Marker
+    const MARKER_SIZE = 112;  // sichtbarer Durchmesser aller Vorschau-Marker
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
+    // KONSTANTE Distanz-Kompensation (wie im bewährten Stand 66b1d94, nur auf die
+    // echten Kameradistanzen abgestimmt): Bei Nah-Kamera (Trip-Zoom ~175 km) wirken
+    // feste Pixel riesig, deshalb dort kleiner (Faktor 0.85 → ~116px effektiv),
+    // im Dashboard-Überblick (14.000 km) volle Größe (Faktor 1.0 → 136px).
+    // Der Faktor ändert sich NUR mit der Kameradistanz (kein dynamisches Setzen,
+    // kein CallbackProperty) → kein Flackern, kein Verschwinden.
+    const MARKER_SBD = new Cesium.NearFarScalar(1000, 0.85, 5000000, 1.0);
     // Cluster: sichtbar ca. 2/3 der früheren Cluster-Größe (44 → 30), damit
     // gebündelte Marker als kompakte Mini-Vorschau wirken statt als Übergröße.
+    // KEIN scaleByDistance: Cluster existieren nur bei Überlappung und lösen sich
+    // beim Heranzoomen auf; ein Override würde das Clustering-Rendering brechen.
     const CLUSTER_SIZE = 30;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
 
@@ -395,46 +406,6 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         viewer.scene.globe.preloadAncestors = true;
         viewer.scene.globe.preloadSiblings = true;
 
-    });
-
-    // 🌟 Größen-Stabilisierung: Die Vorschaubilder sollen IMMER gleich groß
-    // wirken — egal ob die Kamera im Dashboard-Überblick (14.000 km) steht
-    // oder nach einem Trip-Klick in die Region gezoomt hat (~175 km).
-    // Physik: Ein Billboard ist eine feste Pixelgröße; je näher die Kamera,
-    // desto mehr Bildfläche nimmt es ein (bei 175 km ca. 6-8x "größer" als
-    // bei 14.000 km) — genau der Effekt „nach dem Zoom werden sie riesig".
-    // Lösung: statisches scaleByDistance MIT dem Zoom-Ende ausgerichtet:
-    //   Kamera weit (> 2.000 km) → volle Größe (1.0)
-    //   Kamera nah (< 150 km)    → 0.35 (kompakt, wie im Überblick wirkt)
-    // Statisch setzen (kein CallbackProperty) → kein Cesium-Crash-Risiko
-    // und kein Ruckeln während des Zoomens (die Änderung greift erst NACH
-    // dem Kamera-Stillstand — „sobald fertig gezoomt war").
-    function stabilizeMarkerSizes() {
-        const h = viewer.camera.positionCartographic.height;
-        let nearVal, farVal;
-        if (h > 2000000) {
-            nearVal = 1.0; farVal = 1.0;   // Überblick: volle Größe
-        } else if (h < 150000) {
-            nearVal = 0.35; farVal = 0.35; // Nah: kompakt
-        } else {
-            nearVal = 0.35; farVal = 0.7;  // Übergang
-        }
-        const sbd = new Cesium.NearFarScalar(500, nearVal, 20000000, farVal);
-        const ents = markerDataSource.entities.values;
-        for (let i = 0; i < ents.length; i++) {
-            const b = ents[i].billboard;
-            if (b) b.scaleByDistance = sbd;
-        }
-        for (let i = 0; i < detailEntities.length; i++) {
-            const b = detailEntities[i].billboard;
-            if (b) b.scaleByDistance = sbd;
-        }
-        viewer.scene.requestRender();
-    }
-    viewer.camera.moveEnd.addEventListener(stabilizeMarkerSizes);
-    viewer.camera.moveStart.addEventListener(function() {
-        // Während des Zoomens NICHT anfassen (kein Flackern); die neuen Werte
-        // greifen erst beim Stillstand.
     });
 
     function clearDetails() {
@@ -559,9 +530,9 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                         height: MARKER_BILLBOARD,
                         verticalOrigin: Cesium.VerticalOrigin.CENTER,
                         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY
-                        // KEIN scaleByDistance: Die Marker-Größe muss über alle
-                        // Kameradistanzen konstant sein (Dashboard == Trip-Zoom).
+                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        // Distanz-Kompensation: nah → kompakt, Überblick → voll
+                        scaleByDistance: MARKER_SBD
                     };
                     // 🌟 Pop-in-Animation: Marker skaliert beim Laden von 0.2 auf 1 (easeOutCubic)
                     const appearStart = viewer.clock.currentTime;
@@ -585,7 +556,8 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 height: MARKER_BILLBOARD,
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY
+                disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                scaleByDistance: MARKER_SBD
             };
             // WICHTIG: Den großen Fallback-Punkt ausblenden, sonst liegt ein
             // riesiger lila Kreis unter dem Icon („massiv riesig").
@@ -704,9 +676,10 @@ window.setTripPath = function(data) {
                                     height: MARKER_BILLBOARD,
                                     verticalOrigin: Cesium.VerticalOrigin.CENTER,
                                     heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                                    disableDepthTestDistance: Number.POSITIVE_INFINITY
-                                    // KEIN scaleByDistance: gleiche Größe wie im
-                                    // Dashboard — kein Sprung beim Trip-Zoom.
+                                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                                    // Gleiche Distanz-Kompensation wie im Dashboard
+                                    // → Stops springen nicht beim Trip-Zoom.
+                                    scaleByDistance: MARKER_SBD
                                 };
 
                                 entity.point = undefined;
