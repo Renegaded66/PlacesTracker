@@ -32,11 +32,14 @@
 5. Sheet-Starts: Feed HALF 0.4 / Peek 120dp; Detail HALF (dynamisch:
    (80dp-Chrome+400dp-Hero)/ScreenH, coerce 0.5..0.9) / Peek 88dp;
    hideable=false; COLLAPSED = unterste Position, HALF = Ratio-Start.
-6. **Markergrößen (konstant, Geräte-Regel!)**: KEIN scaleByDistance an
-   Billboards — es skalierte im Dashboard-Überblick (Kamera weit) auf ~0.79,
-   beim Trip-Zoom (Kamera nah) auf 1.0 → „Stops werden riesig, nur weil ich
-   auf einen Trip klicke". Seit 02315b1: Fotos 128px konstant, Diary-Icon
-   48px (Original-SVG), Cluster 30px (ca. 2/3 von 44) mit geklemmtem Badge.
+6. **Markergrößen (stabil, Geräte-Regel!)**: Billboard = feste Pixelgröße —
+   bei Nah-Kamera (Trip-Zoom ~175 km) 6-8x größere Bildfläche als im
+   Dashboard-Überblick (14.000 km) → „Stops werden nach fertigem Zoom riesig"
+   (empirisch belegt: Properties ändern sich NICHT, nur die Kameradistanz).
+   Seit a78e39a: stabilizeMarkerSizes() an camera.moveEnd setzt STATISCH
+   scaleByDistance (kein CallbackProperty): >2.000 km → 1.0 (128px),
+   <150 km → 0.35 (kompakt), dazwischen Übergang. Fotos 128px, Diary-Icon
+   GLEICH groß (MARKER_BILLBOARD), Cluster 30px mit geklemmtem Badge.
    createRoundImage(size) = sichtbarer Kreisdurchmesser, Canvas = size+24,
    Billboard = Canvas 1:1. Trip-Detail-Stops: Platzhalter-Punkt 40px bis
    Foto-Billboard lädt.
