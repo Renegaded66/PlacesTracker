@@ -283,15 +283,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     const markerDataSource = new Cesium.CustomDataSource('markers');
     viewer.dataSources.add(markerDataSource);
 
-    // Einheitliche Markergröße: Erlebnisse (Foto-Billboards) und Trip-Stops
-    // — KONSTANT, ohne Distanz-Skalierung. Vorher verkleinerte scaleByDistance
-    // die Marker im Dashboard-Überblick (~0.79) und zeigte sie beim Trip-Klick
-    // (Zoom in die Region) in voller Größe (1.0) → „Stops werden riesig, nur
-    // weil ich auf einen Trip klicke". Jetzt: gleiche Pixelgröße bei jeder
-    // Kameradistanz. 128px ≈ die Größe, die im Dashboard als gut empfunden wurde.
+    // Einheitliche Markergröße: Erlebnisse (Foto-Billboards), Trip-Stops und
+    // Diary-Icons — alle Vorschaubilder gleich groß.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_SIZE = 128;  // sichtbarer Durchmesser aller Einzel-Marker (konstant)
+    const MARKER_SIZE = 128;  // sichtbarer Durchmesser aller Vorschau-Marker
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
@@ -299,10 +295,6 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     // gebündelte Marker als kompakte Mini-Vorschau wirken statt als Übergröße.
     const CLUSTER_SIZE = 30;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
-    // Tagebuch-Icon: KEIN Foto-Marker — so groß wie das Original-SVG
-    // (48px sichtbar), konstant ohne Distanz-Skalierung.
-    const DIARY_SIZE = 48;
-    const DIARY_CANVAS = DIARY_SIZE + 24;
 
     // enable clustering for dense friend markers
     markerDataSource.clustering.enabled = true;
@@ -403,6 +395,46 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         viewer.scene.globe.preloadAncestors = true;
         viewer.scene.globe.preloadSiblings = true;
 
+    });
+
+    // 🌟 Größen-Stabilisierung: Die Vorschaubilder sollen IMMER gleich groß
+    // wirken — egal ob die Kamera im Dashboard-Überblick (14.000 km) steht
+    // oder nach einem Trip-Klick in die Region gezoomt hat (~175 km).
+    // Physik: Ein Billboard ist eine feste Pixelgröße; je näher die Kamera,
+    // desto mehr Bildfläche nimmt es ein (bei 175 km ca. 6-8x "größer" als
+    // bei 14.000 km) — genau der Effekt „nach dem Zoom werden sie riesig".
+    // Lösung: statisches scaleByDistance MIT dem Zoom-Ende ausgerichtet:
+    //   Kamera weit (> 2.000 km) → volle Größe (1.0)
+    //   Kamera nah (< 150 km)    → 0.35 (kompakt, wie im Überblick wirkt)
+    // Statisch setzen (kein CallbackProperty) → kein Cesium-Crash-Risiko
+    // und kein Ruckeln während des Zoomens (die Änderung greift erst NACH
+    // dem Kamera-Stillstand — „sobald fertig gezoomt war").
+    function stabilizeMarkerSizes() {
+        const h = viewer.camera.positionCartographic.height;
+        let nearVal, farVal;
+        if (h > 2000000) {
+            nearVal = 1.0; farVal = 1.0;   // Überblick: volle Größe
+        } else if (h < 150000) {
+            nearVal = 0.35; farVal = 0.35; // Nah: kompakt
+        } else {
+            nearVal = 0.35; farVal = 0.7;  // Übergang
+        }
+        const sbd = new Cesium.NearFarScalar(500, nearVal, 20000000, farVal);
+        const ents = markerDataSource.entities.values;
+        for (let i = 0; i < ents.length; i++) {
+            const b = ents[i].billboard;
+            if (b) b.scaleByDistance = sbd;
+        }
+        for (let i = 0; i < detailEntities.length; i++) {
+            const b = detailEntities[i].billboard;
+            if (b) b.scaleByDistance = sbd;
+        }
+        viewer.scene.requestRender();
+    }
+    viewer.camera.moveEnd.addEventListener(stabilizeMarkerSizes);
+    viewer.camera.moveStart.addEventListener(function() {
+        // Während des Zoomens NICHT anfassen (kein Flackern); die neuen Werte
+        // greifen erst beim Stillstand.
     });
 
     function clearDetails() {
@@ -545,12 +577,12 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 }
             });
         } else if (item.type === "diary") {
-            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (48px wie das
-            // Original-SVG, konstant ohne Distanz-Skalierung).
+            // Diary-Eintrag ohne Bild -> Buch-Icon, GLEICH groß wie die
+            // Foto-Vorschauen (User: „so groß wie die restlichen Vorschaubilder").
             entity.billboard = {
                 image: getDiaryIcon(typeColor),
-                width: DIARY_CANVAS,
-                height: DIARY_CANVAS,
+                width: MARKER_BILLBOARD,
+                height: MARKER_BILLBOARD,
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY
