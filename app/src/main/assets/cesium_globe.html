@@ -291,27 +291,19 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
-    // 🌟 Konstante Bildflächen-Kompensation, KALIBRIERT (nicht geraten):
-    // Billboard-Pixel sind SCREEN-SPACE — 136px bleiben 136px, egal wie nah die
-    // Kamera steht. Dashboard (14.000 km): Stops liegen gebündelt als 30px-
-    // Cluster vor ("passend"). Trip-Klick: viewer.zoomTo(polyline) fliegt per
-    // Bounding-Sphere der Route auf ~15-25 km heran → dieselben 136px-Kreise
-    // dominieren die Stadtansicht = "komplett überdimensioniert".
-    // Kalibrierung (linear, Faktor = 0.35 + 0.65·clamp((d-20km)/(10M-20km))):
-    //   d = 14.000 km (Dashboard) → 1.00 → 136px  (Referenz: User "passt")
-    //   d =  1.000 km (Land)      → 0.41 →  56px
-    //   d =    175 km (Region)    → 0.36 →  49px
-    //   d =     19 km (Trip-Zoom) → 0.35 →  48px  (kompakt, wie beim Ziehen)
-    // NEAR=20 km: darunter konstant 48px (auch Mini-Trips/Pickermode stabil).
-    // Statisch am Konstruktor — dynamisches Nachsetzen (fix10) machte Marker
-    // unsichtbar; das bleibt verboten (Geräte-Regel).
-    const MARKER_SBD = new Cesium.NearFarScalar(20000, 0.35, 10000000, 1.0);
-    // Cluster: sichtbar ca. 2/3 der früheren Image-Größe. Billboard = Canvas:
-    // createRoundImage(size) zeichnet INTERN size+24 (Tipp-Rand) → Billboard
-    // muss CLUSTER_SIZE+24 sein, sonst skaliert der Kreis klein.
-    // KEIN scaleByDistance: Cluster lösen sich beim Heranzoomen auf.
+    // 🌟 KEINE Distanz-Skalierung (Geräte-Regel aus 3 Fehlversuchen fix10–12:
+    // scaleByDistance machte Marker auf dem Gerät willkürlich unsichtbar).
+    // Billboard-Pixel sind Screen-space konstant — das ist der gerätestabile
+    // Zustand (fix9). Größen-Probleme bei Trip-Detail werden stattdessen
+    // STRUKTURELL gelöst: setTripPath zeichnet dedizierte Route-Marker in
+    // kompakter Größe (ROUTE_MARKER_SIZE), nicht die großen Feed-Marker.
+    // Cluster: KEIN scaleByDistance (Cluster lösen sich beim Zoomen auf).
     const CLUSTER_SIZE = 30;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
+    // Route-Marker (setTripPath): kompakt — die Größe, die beim Zoomen auf
+    // Trips als passend empfunden wurde. Sie sind die Detail-Ansicht einer
+    // Reise, keine Feed-Vorschau, deshalb bewusst kleiner.
+    const ROUTE_MARKER_SIZE = 40;
 
     // enable clustering for dense friend markers
     markerDataSource.clustering.enabled = true;
@@ -561,9 +553,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                         height: MARKER_BILLBOARD,
                         verticalOrigin: Cesium.VerticalOrigin.CENTER,
                         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                        // Distanz-Kompensation: nah → kompakt, Überblick → voll
-                        scaleByDistance: MARKER_SBD
+                        disableDepthTestDistance: Number.POSITIVE_INFINITY
                     };
                     // 🌟 Pop-in-Animation: Marker skaliert beim Laden von 0.2 auf 1 (easeOutCubic)
                     const appearStart = viewer.clock.currentTime;
@@ -587,8 +577,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 height: MARKER_BILLBOARD,
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                scaleByDistance: MARKER_SBD
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
             };
             // WICHTIG: Den großen Fallback-Punkt ausblenden, sonst liegt ein
             // riesiger lila Kreis unter dem Icon („massiv riesig").
@@ -677,10 +666,11 @@ window.setTripPath = function(data) {
                     const entity = viewer.entities.add({
                         position: pos,
                         point: {
-                            // Diskreter Lade-Platzhalter: erst das Foto-Billboard
-                            // (160px) macht den Stop groß — der rote Punkt allein
-                            // (bis das Bild geladen ist) wäre sonst „massiv riesig".
-                            pixelSize: 40,
+                            // Kompakter Route-Platzhalter (kein Feed-Marker!):
+                            // Die Route-Marker der Trip-Detailansicht sind bewusst
+                            // kleiner (ROUTE_MARKER_SIZE) — ein 40px-Punkt statt
+                            // des riesigen 112px-Feed-Kreises.
+                            pixelSize: 22,
                             color: Cesium.Color.RED,
                             outlineColor: Cesium.Color.WHITE,
                             outlineWidth: 3,
@@ -697,20 +687,20 @@ window.setTripPath = function(data) {
 
                     if (item.image && item.image !== "" && item.image !== "null") {
 
-                        createRoundImage(item.image, color).then(img => {
+                        createRoundImage(item.image, color, 0, "#ffffff", ROUTE_MARKER_SIZE).then(img => {
 
                             if (img) {
 
                                 entity.billboard = {
                                     image: img,
-                                    width: MARKER_BILLBOARD,
-                                    height: MARKER_BILLBOARD,
+                                    width: ROUTE_MARKER_SIZE + 24,
+                                    height: ROUTE_MARKER_SIZE + 24,
                                     verticalOrigin: Cesium.VerticalOrigin.CENTER,
                                     heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                                    // Gleiche Distanz-Kompensation wie im Dashboard
-                                    // → Stops springen nicht beim Trip-Zoom.
-                                    scaleByDistance: MARKER_SBD
+                                    disableDepthTestDistance: Number.POSITIVE_INFINITY
+                                    // KEIN scaleByDistance (Geräte-Regel) —
+                                    // die kompakte Größe kommt aus der Canvas,
+                                    // nicht aus einer Distanz-Skalierung.
                                 };
 
                                 entity.point = undefined;
