@@ -331,6 +331,16 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         const start = Date.now();
         return new Cesium.CallbackProperty(() => easedProgress(seconds, start), false);
     }
+    // Billboard-/Cluster-Farben brauchen ein COLOR, kein Alpha-Number: fadeInAlpha
+    // liefert nur eine Zahl, damit verweigert Cesium das Zeichnen — Foto-Marker,
+    // Diary-Icons und Transport-Icons blieben unsichtbar (nur der Farb-Punkt zeigte
+    // sich). Dieser Helfer liefert dasselbe Alpha als weißes Color (Weiß = neutral,
+    // die Bild-Pixel sind unabhängig davon im Billboard gespeichert).
+    function fadeInWhiteAlpha(seconds) {
+        markFadeActive(seconds);
+        const start = Date.now();
+        return new Cesium.CallbackProperty(() => Cesium.Color.WHITE.withAlpha(easedProgress(seconds, start)), false);
+    }
     function fadeInColor(cssColor, seconds) {
         markFadeActive(seconds);
         const base = Cesium.Color.fromCssColorString(cssColor);
@@ -555,7 +565,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
             disableDepthTestDistance: Number.POSITIVE_INFINITY,
             scaleByDistance: ICON_SCALE_DISTANCE,
-            color: fadeInAlpha(photoSeconds),
+            color: fadeInWhiteAlpha(photoSeconds),
             scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(photoSeconds, appearStart), false)
         };
         viewer.scene.requestRender();
@@ -602,7 +612,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
                 scaleByDistance: ICON_SCALE_DISTANCE,
-                color: fadeInAlpha(0.5)
+                color: fadeInWhiteAlpha(0.5)
             };
             entity.point = undefined;
         }
@@ -683,7 +693,7 @@ window.setTripPath = function(data) {
                 if (prevPos && item.transportMode && svgPaths[item.transportMode]) {
                     const midPos = Cesium.Cartesian3.lerp(prevPos, pos, 0.5, new Cesium.Cartesian3());
                     const maxVisibility = Math.max(Cesium.Cartesian3.distance(prevPos, pos) * 4.0, 50000.0);
-                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility), color: fadeInAlpha(0.45) } }));
+                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility), color: fadeInWhiteAlpha(0.45) } }));
                 }
                 if (!item.isMini) {
 

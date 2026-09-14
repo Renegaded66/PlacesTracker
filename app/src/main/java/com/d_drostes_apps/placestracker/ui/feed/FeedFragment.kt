@@ -106,6 +106,11 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
     fun getGlobe(): WebView = cesiumWebView
 
+    /** Die sichtbare Oberkante eines BottomSheets: Material 1.11 verschiebt das Sheet
+     *  per offsetTopAndBottom → `top` ist IMMER die echte Kante (auch während des
+     *  Ziehens). Keine translationY-Mathematik — die würde doppelt zählen. */
+    private fun visibleSheetTop(sheet: View): Int = sheet.top
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -169,12 +174,15 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             // der Detail-Container immer erreichbar — kein "verlorenes Sheet" mehr, das
             // nur noch per Back-Button zurückgeholt werden kann.
             isHideable = false
-            // 38% der Bildschirmhöhe → identische Kante wie das Feed-Sheet; Globe bleibt oben frei
-            peekHeight = (resources.displayMetrics.heightPixels * 0.38f).toInt()
-            halfExpandedRatio = 0.5f
+            // Untergrenze = kleiner Rest-Streifen (~88dp): Der User kann das Detail
+            // so weit runterziehen, dass der Globus (fast) Vollbild hat — aber ein
+            // Stück Sheet (Handle + Titelzeile) bleibt sichtbar und hochziehbar.
+            peekHeight = (88 * resources.displayMetrics.density).toInt()
+            // Startposition beim Öffnen: 38% Höhe (wie bisher) — von dort kann man
+            // weiter runter (bis Peek) oder hoch (HALF/EXPANDED).
+            halfExpandedRatio = 0.38f
             isFitToContents = false
             skipCollapsed = false
-            state = BottomSheetBehavior.STATE_COLLAPSED
         }
         // Sichtbarkeit: nur wenn ein Detail offen ist
         detailContainer.visibility = View.GONE
@@ -195,7 +203,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
         val globeSync = object : BottomSheetBehavior.BottomSheetCallback() {
             override fun onStateChanged(bottomSheet: View, newState: Int) {
-                syncGlobeToSheetTop(bottomSheet.top)
+                syncGlobeToSheetTop(visibleSheetTop(bottomSheet))
                 // Nach jeder State-Änderung einen frischen Frame erzwingen:
                 // Cesium rendert im requestRenderMode nur auf Anfrage — ohne
                 // Render-Trigger bliebe der Globe nach einem Sheet-Settle schwarz.
@@ -212,7 +220,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             }
 
             override fun onSlide(bottomSheet: View, slideOffset: Float) {
-                syncGlobeToSheetTop(bottomSheet.top)
+                syncGlobeToSheetTop(visibleSheetTop(bottomSheet))
             }
         }
         feedSheetBehavior.addBottomSheetCallback(globeSync)
@@ -220,10 +228,12 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
         // 🔒 Rückversicherung gegen das "weggezogene" Sheet: Zusätzlich zu hideable=false
         // wird hier beim Ziehen eine harte Untergrenze für die Sheet-Oberkante erzwungen.
-        // BottomSheetBehavior erlaubt beim schnellen Wisch trotz hideable=false kurz ein
-        // Überschwingen unter die Peek-Kante; dieser Callback stoppt das sofort und fängt
-        // das Sheet sanft auf der Peek-Position (COLLAPSED) ab. Damit kann KEINES der
-        // beiden Sheets jemals komplett aus dem Bild verschwinden und sich festsetzen.
+        // Material 1.11 bewegt das Sheet per offsetTopAndBottom — view.top ist live und
+        // korrekt. (Eine translationY-Korrektur wäre falsch: Die würde bei top=peek einen
+        // Rest-Versatz hinterlassen und den Globus-Sync brechen.) Dieser Callback stoppt
+        // ein Überschwingen unter die Peek-Kante sofort und fängt das Sheet auf der
+        // Peek-Position ab. Damit kann KEINES der beiden Sheets jemals komplett aus
+        // dem Bild verschwinden und sich festsetzen.
         val dragLimitCallback = object : BottomSheetBehavior.BottomSheetCallback() {
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 // Sollte der Zustand (z.B. durch Animations-Wettlauf) je HIDDEN sein:
@@ -249,10 +259,11 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                         else -> 0
                     }
                     if (minTop > 0 && bottomSheet.top > minTop) {
-                        bottomSheet.top = minTop
-                        // WebView-Größe synchron halten, falls der Globe-Callback
-                        // wegen des Eingriffs keinen onSlide-Aufruf mehr bekommt.
-                        syncGlobeToSheetTop(minTop)
+                        // Beim schnellen Wisch unter die Peek-Kante: Sheet sauber auf
+                        // die Peek-Position zurückheben (gleiche Mechanik wie Material
+                        // selbst: offsetTopAndBottom) und den Globus synchron halten.
+                        androidx.core.view.ViewCompat.offsetTopAndBottom(bottomSheet, minTop - bottomSheet.top)
+                        syncGlobeToSheetTop(bottomSheet.top)
                     }
                 }
             }
@@ -267,7 +278,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 val sheetTop = view.findViewById<View>(R.id.feedListLayout).top
                 if (sheetTop > 0) {
                     view.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                    syncGlobeToSheetTop(sheetTop)
+                    syncGlobeToSheetTop(visibleSheetTop(feedListLayout))
                 }
             }
         })
@@ -1154,12 +1165,12 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         detailContainer.visibility = View.VISIBLE
         updateFabVisibility()
 
-        // Detail-Sheet auf COLLAPSED (Peek 38%: Globe oben frei, Inhalt unten) —
-        // User kann hochziehen (HALF/EXPANDED) oder runterziehen (stoppt am Peek;
-        // geschlossen wird nur über den Zurück-Pfeil bzw. handleBack/closeDetail).
+        // Detail-Sheet auf HALF bei Ratio 0.38 starten (= bisherige COLLAPSED-Position:
+        // Globe oben frei, Inhalt unten). Von dort kann der User weiter runterziehen
+        // (bis zum 88dp-Peek → Globe fast Vollbild) oder hoch (HALF/EXPANDED).
         // post(): erst nach dem Layout-Pass setzen, sonst springt das Sheet.
         detailContainer.post {
-            detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
+            detailSheetBehavior?.state = BottomSheetBehavior.STATE_HALF_EXPANDED
             // 🌟 Fix "schwarzer Globus": Beim Öffnen eines Details feuert KEIN
             // Sheet-Callback (State war schon COLLAPSED) — die WebView-Höhe bleibt
             // auf der alten Feed-Kante stehen und Cesium (requestRenderMode) rendert
@@ -1169,7 +1180,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             detailContainer.post {
                 if (::cesiumWebView.isInitialized) {
                     val lp = cesiumWebView.layoutParams
-                    val sheetTop = detailContainer.top
+                    val sheetTop = visibleSheetTop(detailContainer)
                     if (lp != null && lp.height != sheetTop && sheetTop > 0) {
                         lp.height = sheetTop
                         cesiumWebView.layoutParams = lp
@@ -1207,7 +1218,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             feedListLayout.post {
                 if (isAdded && cesiumWebView.isAttachedToWindow) {
                     val lp = cesiumWebView.layoutParams
-                    lp.height = feedListLayout.top
+                    lp.height = visibleSheetTop(feedListLayout)
                     cesiumWebView.layoutParams = lp
                 }
             }
