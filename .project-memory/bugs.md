@@ -36,13 +36,13 @@
    bei Nah-Kamera (Trip-Zoom ~175 km) 6-8x größere Bildfläche als im
    Dashboard-Überblick (14.000 km) → „Stops werden nach fertigem Zoom riesig"
    (empirisch belegt: Properties ändern sich NICHT, nur die Kameradistanz).
-   Seit a78e39a: stabilizeMarkerSizes() an camera.moveEnd setzt STATISCH
-   scaleByDistance (kein CallbackProperty): >2.000 km → 1.0 (128px),
-   <150 km → 0.35 (kompakt), dazwischen Übergang. Fotos 128px, Diary-Icon
-   GLEICH groß (MARKER_BILLBOARD), Cluster 30px mit geklemmtem Badge.
-   createRoundImage(size) = sichtbarer Kreisdurchmesser, Canvas = size+24,
-   Billboard = Canvas 1:1. Trip-Detail-Stops: Platzhalter-Punkt 40px bis
-   Foto-Billboard lädt.
+   Seit 0097418: STATISCHES scaleByDistance MARKER_SBD = NearFarScalar
+   (1000, 0.85, 5000000, 1.0) an allen billboard-Konstruktoren (kein
+   dynamisches Setzen!) — verifiziert: 14.000 km → 1.0 (136px effektiv),
+   175 km → 0.855 (~116px). DYNAMISCHES Setzen an moveEnd (a78e39a) war
+   FEHLER — machte Marker beliebig unsichtbar (Re-Rendering/Frustum).
+   Cluster: NIE scaleByDistance (löst sich eh auf, Override bricht
+   Clustering). Fotos 112px + Diary gleich groß, Stops Platzhalter 40px.
 7. **Schwarzer Balken Detail-Sheet-Kante**: Fragment-Root opak (colorSurface statt
    windowBackground/transparent) + WebView-Höhe +2px Überlappung — die 2px sind
    unter dem Sheet unsichtbar, schließen aber die asynchrone onSlide-Lücke.
