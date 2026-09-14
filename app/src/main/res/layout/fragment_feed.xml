@@ -33,7 +33,7 @@
         android:orientation="vertical"
         android:background="@drawable/bg_feed_bottom_sheet"
         app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior"
-        app:behavior_peekHeight="280dp"
+        app:behavior_peekHeight="120dp"
         app:behavior_halfExpandedRatio="0.2"
         app:behavior_hideable="false"
         app:behavior_skipCollapsed="false"
