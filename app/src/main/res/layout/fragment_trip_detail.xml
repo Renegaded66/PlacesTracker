@@ -5,7 +5,7 @@
     android:id="@+id/tripDetailRootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/windowBackground"
+    android:background="?attr/colorSurface"
     android:paddingTop="0dp">
 
     <!-- 🌍 Karte/Globus im Hintergrund (nur Non-Inline): der Sheet-Inhalt liegt darüber -->

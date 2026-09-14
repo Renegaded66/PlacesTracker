@@ -5,7 +5,7 @@
     android:id="@+id/detailRootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/windowBackground"
+    android:background="?attr/colorSurface"
     android:paddingTop="0dp">
 
     <!-- Reihenfolge = Z-Ordnung (alles ohne Elevation, kein Shadow-Balken ueber dem Hero):

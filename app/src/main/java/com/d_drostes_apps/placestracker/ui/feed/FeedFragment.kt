@@ -107,12 +107,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     fun getGlobe(): WebView = cesiumWebView
 
     /** WebView-Höhe an die aktuelle Sheet-Oberkante koppeln → der Globus wird
-     *  dynamisch kleiner, wenn das untere Fragment größer gezogen wird. */
+     *  dynamisch kleiner, wenn das untere Fragment größer gezogen wird.
+     *  +2px Überlappung: OnSlide/OnStateChanged feuern asynchron zum Frame —
+     *  ohne Überlappung entstünde zwischen WebView-Ende und Sheet-Kante immer
+     *  wieder ein 1px-Spalt, durch den der schwarze Root-Hintergrund als
+     *  „minimaler Balken" aufblitzt. Die 2px werden vom Sheet abgedeckt. */
     private fun syncGlobeToSheetTop(sheetTop: Int) {
         if (::cesiumWebView.isInitialized) {
             val lp = cesiumWebView.layoutParams
-            if (lp != null && lp.height != sheetTop && sheetTop > 0) {
-                lp.height = sheetTop
+            val target = sheetTop + 2
+            if (lp != null && lp.height != target && sheetTop > 0) {
+                lp.height = target
                 cesiumWebView.layoutParams = lp
             }
         }
@@ -185,9 +190,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             // so weit runterziehen, dass der Globus (fast) Vollbild hat — aber ein
             // Stück Sheet (Handle + Titelzeile) bleibt sichtbar und hochziehbar.
             peekHeight = (88 * resources.displayMetrics.density).toInt()
-            // Startposition beim Öffnen: 38% Höhe (wie bisher) — von dort kann man
-            // weiter runter (bis Peek) oder hoch (HALF/EXPANDED).
-            halfExpandedRatio = 0.38f
+            // Startposition beim Öffnen: Die untere Magnet-Position (HALF) soll die
+            // Hero-Galerie (Bilder) VOLL sichtbar lassen, aber nichts weiter darunter.
+            // Sheet-HÖHE bei HALF = ratio × Container-Höhe; sichtbarer Inhalt von
+            // unten bis zur Oberkante = Chrome (Drag-Handle 24dp + Toolbar 56dp) +
+            // Hero (400dp). ratio = (chrome+hero)/Bildschirmhöhe → z.B. 0.6 auf
+            // 800dp: Oberkante bei 320dp, Hero endet exakt an der Sheet-Kante.
+            // Im ersten Layout-Pass wird mit der echten Container-Höhe präzisiert.
+            val density = resources.displayMetrics.density
+            val heroFull = (400 * density).toInt() + (80 * density).toInt()
+            val screenH = resources.displayMetrics.heightPixels
+            halfExpandedRatio = (heroFull.toFloat() / screenH).coerceIn(0.5f, 0.9f)
             isFitToContents = false
             skipCollapsed = false
         }
