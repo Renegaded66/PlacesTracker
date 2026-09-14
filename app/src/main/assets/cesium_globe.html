@@ -482,31 +482,43 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             if (!imageUrl.startsWith("data:")) img.crossOrigin = "anonymous";
 
             img.onload = () => {
-                const c = baseSize / 2; const r = size / 2; // sichtbarer Kreis, Rand = vergrößerte Tapp-Fläche
-                ctx.save(); ctx.beginPath(); ctx.arc(c, c, r + 1, 0, Math.PI * 2);
-                ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill(); ctx.restore();
-                ctx.save(); ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.clip();
-                ctx.drawImage(img, c - r, c - r, r * 2, r * 2); ctx.restore();
-                ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
-                ctx.strokeStyle = borderColor; ctx.lineWidth = 4; ctx.stroke();
+                try {
+                    const c = baseSize / 2; const r = size / 2; // sichtbarer Kreis, Rand = vergrößerte Tapp-Fläche
+                    ctx.save(); ctx.beginPath(); ctx.arc(c, c, r + 1, 0, Math.PI * 2);
+                    ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill(); ctx.restore();
+                    ctx.save(); ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.clip();
+                    ctx.drawImage(img, c - r, c - r, r * 2, r * 2); ctx.restore();
+                    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
+                    ctx.strokeStyle = borderColor; ctx.lineWidth = 4; ctx.stroke();
 
-                // Count-Badge bei Clustern (>1): zeigt gebündelte Marker
-                if (count > 1) {
-                    const label = count > 99 ? "99+" : String(count);
-                    ctx.font = "bold " + (label.length > 1 ? 14 : 17) + "px sans-serif";
-                    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-                    const bw = label.length > 1 ? 26 : 22;
-                    const bcx = c + r - 4, bcy = c - r + 4;
-                    ctx.beginPath(); ctx.arc(bcx, bcy, bw / 2, 0, Math.PI * 2);
-                    ctx.fillStyle = "rgba(20,20,20,0.92)"; ctx.fill();
-                    ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
-                    ctx.fillStyle = "#ffffff";
-                    ctx.fillText(label, bcx, bcy + 1);
+                    // Count-Badge bei Clustern (>1): zeigt gebündelte Marker
+                    if (count > 1) {
+                        const label = count > 99 ? "99+" : String(count);
+                        ctx.font = "bold " + (label.length > 1 ? 14 : 17) + "px sans-serif";
+                        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                        const bw = label.length > 1 ? 26 : 22;
+                        const bcx = c + r - 4, bcy = c - r + 4;
+                        ctx.beginPath(); ctx.arc(bcx, bcy, bw / 2, 0, Math.PI * 2);
+                        ctx.fillStyle = "rgba(20,20,20,0.92)"; ctx.fill();
+                        ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+                        ctx.fillStyle = "#ffffff";
+                        ctx.fillText(label, bcx, bcy + 1);
+                    }
+
+                    // Einige ältere Android-WebView-GPUs können kein WebP-Encoding —
+                    // dann schlägt toDataURL fehl und der Marker bliebe nur ein
+                    // Farbpunkt. Fallback: PNG (größer, aber überall unterstützt).
+                    let resultUrl = null;
+                    try {
+                        resultUrl = canvas.toDataURL("image/webp", 0.6);
+                    } catch (e) {
+                        resultUrl = canvas.toDataURL("image/png");
+                    }
+                    roundImageCache.set(cacheKey, resultUrl);
+                    resolve(resultUrl);
+                } catch (e) {
+                    resolve(null);
                 }
-
-                const resultUrl = canvas.toDataURL("image/webp", 0.6);
-                roundImageCache.set(cacheKey, resultUrl);
-                resolve(resultUrl);
             };
             img.onerror = () => { resolve(null); };
             img.src = imageUrl;
