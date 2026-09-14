@@ -312,11 +312,17 @@
             app:titleTextColor="?attr/colorOnSurface"/>
     </com.google.android.material.appbar.AppBarLayout>
 
-    <!-- Drag Handle: ganz oben, signalisiert die ziehbare Sheet-Kante -->
+    <!-- Drag Handle: ganz oben, signalisiert die ziehbare Sheet-Kante.
+         WICHTIG: Schmal halten (64dp, mittig) — ein match_parent-Handle liegt
+         ÜBER der Toolbar (letztes Kind = oberste Z-Ordnung) und schluckt alle
+         Taps auf den Zurück-Pfeil als Drag-Geste („Pfeil verschiebt nur die
+         Position statt zurückzunavigieren"). Mittig + schmal → Klicks auf die
+         Toolbar (Pfeil) gehen durch, Ziehen am Griff bleibt möglich. -->
     <com.google.android.material.bottomsheet.BottomSheetDragHandleView
         android:id="@+id/drag_handle"
-        android:layout_width="match_parent"
+        android:layout_width="64dp"
         android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
         android:layout_marginTop="4dp" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

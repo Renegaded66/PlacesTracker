@@ -283,18 +283,25 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     const markerDataSource = new Cesium.CustomDataSource('markers');
     viewer.dataSources.add(markerDataSource);
 
-    // Einheitliche Markergröße: Erlebnisse (Foto-Billboards), Trip-Stops und
-    // Diary-Icons erscheinen alle exakt gleich groß (sichtbarer Kreis).
+    // Einheitliche Markergröße: Erlebnisse (Foto-Billboards) und Trip-Stops
+    // als Einzel-Marker (nicht überlappend) — Vorschau gut erkennbar.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_SIZE = 128;  // sichtbarer Durchmesser aller Einzel-Marker (doppelt so groß wie zuvor: gut erkennbare Vorschau)
-    const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
-    // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
+    const MARKER_PHOTO = 160; // sichtbarer Durchmesser der Foto-Vorschauen (128 + ~20% User-Wunsch)
+    const MARKER_CANVAS = MARKER_PHOTO + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
+    // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_PHOTO ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
+    // Fallback-Punkt unter den Fotos: gleiche Größe wie die Vorschau (wird beim
+    // Laden des Bildes durch das Billboard ersetzt, danach point = undefined).
+    const MARKER_SIZE = MARKER_PHOTO;
     // Cluster: sichtbar ca. 2/3 der früheren Cluster-Größe (44 → 30), damit
     // gebündelte Marker als kompakte Mini-Vorschau wirken statt als Übergröße.
     const CLUSTER_SIZE = 30;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
+    // Tagebuch-Icon: KEIN Foto-Marker — deutlich kleiner als die Foto-Vorschau
+    // (72px sichtbar), sonst wirken Tagebücher „massiv riesig" neben Bildern.
+    const DIARY_SIZE = 72;
+    const DIARY_CANVAS = DIARY_SIZE + 24;
 
     // enable clustering for dense friend markers
     markerDataSource.clustering.enabled = true;
@@ -536,16 +543,19 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 }
             });
         } else if (item.type === "diary") {
-            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen
+            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (kleiner als Fotos:
+            // DIARY_CANVAS statt MARKER_BILLBOARD; Icon ist kein Foto-Marker).
             entity.billboard = {
                 image: getDiaryIcon(typeColor),
-                width: MARKER_BILLBOARD,
-                height: MARKER_BILLBOARD,
+                width: DIARY_CANVAS,
+                height: DIARY_CANVAS,
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.7)
+                scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.8)
             };
+            // WICHTIG: Den großen Fallback-Punkt ausblenden, sonst liegt ein
+            // riesiger lila Kreis unter dem Icon („massiv riesig").
             entity.point = undefined;
         }
         viewer.scene.requestRender();
@@ -631,7 +641,10 @@ window.setTripPath = function(data) {
                     const entity = viewer.entities.add({
                         position: pos,
                         point: {
-                            pixelSize: MARKER_SIZE,
+                            // Diskreter Lade-Platzhalter: erst das Foto-Billboard
+                            // (160px) macht den Stop groß — der rote Punkt allein
+                            // (bis das Bild geladen ist) wäre sonst „massiv riesig".
+                            pixelSize: 40,
                             color: Cesium.Color.RED,
                             outlineColor: Cesium.Color.WHITE,
                             outlineWidth: 3,
