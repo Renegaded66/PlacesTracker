@@ -32,17 +32,20 @@
 5. Sheet-Starts: Feed HALF 0.4 / Peek 120dp; Detail HALF (dynamisch:
    (80dp-Chrome+400dp-Hero)/ScreenH, coerce 0.5..0.9) / Peek 88dp;
    hideable=false; COLLAPSED = unterste Position, HALF = Ratio-Start.
-6. **Markergrößen (stabil, Geräte-Regel!)**: Billboard = feste Pixelgröße —
-   bei Nah-Kamera (Trip-Zoom ~175 km) 6-8x größere Bildfläche als im
-   Dashboard-Überblick (14.000 km) → „Stops werden nach fertigem Zoom riesig"
-   (empirisch belegt: Properties ändern sich NICHT, nur die Kameradistanz).
-   Seit 0097418: STATISCHES scaleByDistance MARKER_SBD = NearFarScalar
-   (1000, 0.85, 5000000, 1.0) an allen billboard-Konstruktoren (kein
-   dynamisches Setzen!) — verifiziert: 14.000 km → 1.0 (136px effektiv),
-   175 km → 0.855 (~116px). DYNAMISCHES Setzen an moveEnd (a78e39a) war
-   FEHLER — machte Marker beliebig unsichtbar (Re-Rendering/Frustum).
-   Cluster: NIE scaleByDistance (löst sich eh auf, Override bricht
-   Clustering). Fotos 112px + Diary gleich groß, Stops Platzhalter 40px.
+6. **Markergrößen (kalibriert, Geräte-Regel!)**: Billboard-Pixel sind SCREEN-
+   SPACE (136px bleiben 136px bei jeder Kameradistanz). Dashboard: Stops
+   gebündelt als 30px-Cluster = „passt". Trip-Zoom (viewer.zoomTo auf die
+   Route-Bounding-Sphere, ~15-25 km): dieselben Einzelkreise dominieren
+   die Stadtansicht = „riesig". Seit d279062: MARKER_SBD =
+   NearFarScalar(20000, 0.35, 10000000, 1.0) statisch am Konstruktor
+   (dynamisches Setzen verboten — fix10 machte Marker unsichtbar).
+   Verifiziert: 14.000 km → 1.0 (136px), 19 km → 0.35 (48px).
+   **Diary-Icon: Canvas-Rendering mit IDENTISCHER Foto-Geometrie** (112px-
+   Kreis + 4px Rand + 12px Tipp-Rand, Path2D-Glyph auf 62%). NIE SVG mit
+   viewBox auf Billboard-Breite strecken — der Kreis füllt dann das ganze
+   Billboard („massiv zu groß" neben Fotos mit transparentem Rand).
+   Cluster: NIE scaleByDistance; CLUSTER_CANVAS = CLUSTER_SIZE+24
+   (createRoundImage addiert +24 intern).
 7. **Schwarzer Balken Detail-Sheet-Kante**: Fragment-Root opak (colorSurface statt
    windowBackground/transparent) + WebView-Höhe +2px Überlappung — die 2px sind
    unter dem Sheet unsichtbar, schließen aber die asynchrone onSlide-Lücke.
