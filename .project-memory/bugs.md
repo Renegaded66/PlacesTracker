@@ -32,11 +32,13 @@
 5. Sheet-Starts: Feed HALF 0.4 / Peek 120dp; Detail HALF (dynamisch:
    (80dp-Chrome+400dp-Hero)/ScreenH, coerce 0.5..0.9) / Peek 88dp;
    hideable=false; COLLAPSED = unterste Position, HALF = Ratio-Start.
-6. **Markergrößen (User-Wunsch 15.09.)**: Foto-Vorschauen 160px (128+20%),
-   Cluster 30px (ca. 2/3 von 44) mit verkleinertem, geklemmtem Count-Badge.
+6. **Markergrößen (konstant, Geräte-Regel!)**: KEIN scaleByDistance an
+   Billboards — es skalierte im Dashboard-Überblick (Kamera weit) auf ~0.79,
+   beim Trip-Zoom (Kamera nah) auf 1.0 → „Stops werden riesig, nur weil ich
+   auf einen Trip klicke". Seit 02315b1: Fotos 128px konstant, Diary-Icon
+   48px (Original-SVG), Cluster 30px (ca. 2/3 von 44) mit geklemmtem Badge.
    createRoundImage(size) = sichtbarer Kreisdurchmesser, Canvas = size+24,
-   Billboard = Canvas 1:1. Diary-Icon: DIARY_CANVAS 72px (KEIN 152px-Stretch)
-   + Fallback-Punkt undefined. Trip-Detail-Stops: Platzhalter-Punkt 40px bis
+   Billboard = Canvas 1:1. Trip-Detail-Stops: Platzhalter-Punkt 40px bis
    Foto-Billboard lädt.
 7. **Schwarzer Balken Detail-Sheet-Kante**: Fragment-Root opak (colorSurface statt
    windowBackground/transparent) + WebView-Höhe +2px Überlappung — die 2px sind
