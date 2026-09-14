@@ -284,23 +284,24 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     viewer.dataSources.add(markerDataSource);
 
     // Einheitliche Markergröße: Erlebnisse (Foto-Billboards) und Trip-Stops
-    // als Einzel-Marker (nicht überlappend) — Vorschau gut erkennbar.
+    // — KONSTANT, ohne Distanz-Skalierung. Vorher verkleinerte scaleByDistance
+    // die Marker im Dashboard-Überblick (~0.79) und zeigte sie beim Trip-Klick
+    // (Zoom in die Region) in voller Größe (1.0) → „Stops werden riesig, nur
+    // weil ich auf einen Trip klicke". Jetzt: gleiche Pixelgröße bei jeder
+    // Kameradistanz. 128px ≈ die Größe, die im Dashboard als gut empfunden wurde.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_PHOTO = 160; // sichtbarer Durchmesser der Foto-Vorschauen (128 + ~20% User-Wunsch)
-    const MARKER_CANVAS = MARKER_PHOTO + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
-    // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_PHOTO ist:
+    const MARKER_SIZE = 128;  // sichtbarer Durchmesser aller Einzel-Marker (konstant)
+    const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
+    // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
-    // Fallback-Punkt unter den Fotos: gleiche Größe wie die Vorschau (wird beim
-    // Laden des Bildes durch das Billboard ersetzt, danach point = undefined).
-    const MARKER_SIZE = MARKER_PHOTO;
     // Cluster: sichtbar ca. 2/3 der früheren Cluster-Größe (44 → 30), damit
     // gebündelte Marker als kompakte Mini-Vorschau wirken statt als Übergröße.
     const CLUSTER_SIZE = 30;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
-    // Tagebuch-Icon: KEIN Foto-Marker — deutlich kleiner als die Foto-Vorschau
-    // (72px sichtbar), sonst wirken Tagebücher „massiv riesig" neben Bildern.
-    const DIARY_SIZE = 72;
+    // Tagebuch-Icon: KEIN Foto-Marker — so groß wie das Original-SVG
+    // (48px sichtbar), konstant ohne Distanz-Skalierung.
+    const DIARY_SIZE = 48;
     const DIARY_CANVAS = DIARY_SIZE + 24;
 
     // enable clustering for dense friend markers
@@ -526,8 +527,9 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                         height: MARKER_BILLBOARD,
                         verticalOrigin: Cesium.VerticalOrigin.CENTER,
                         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                        scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.7)
+                        disableDepthTestDistance: Number.POSITIVE_INFINITY
+                        // KEIN scaleByDistance: Die Marker-Größe muss über alle
+                        // Kameradistanzen konstant sein (Dashboard == Trip-Zoom).
                     };
                     // 🌟 Pop-in-Animation: Marker skaliert beim Laden von 0.2 auf 1 (easeOutCubic)
                     const appearStart = viewer.clock.currentTime;
@@ -543,16 +545,15 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 }
             });
         } else if (item.type === "diary") {
-            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (kleiner als Fotos:
-            // DIARY_CANVAS statt MARKER_BILLBOARD; Icon ist kein Foto-Marker).
+            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (48px wie das
+            // Original-SVG, konstant ohne Distanz-Skalierung).
             entity.billboard = {
                 image: getDiaryIcon(typeColor),
                 width: DIARY_CANVAS,
                 height: DIARY_CANVAS,
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.8)
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
             };
             // WICHTIG: Den großen Fallback-Punkt ausblenden, sonst liegt ein
             // riesiger lila Kreis unter dem Icon („massiv riesig").
@@ -671,8 +672,9 @@ window.setTripPath = function(data) {
                                     height: MARKER_BILLBOARD,
                                     verticalOrigin: Cesium.VerticalOrigin.CENTER,
                                     heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                                    scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.7)
+                                    disableDepthTestDistance: Number.POSITIVE_INFINITY
+                                    // KEIN scaleByDistance: gleiche Größe wie im
+                                    // Dashboard — kein Sprung beim Trip-Zoom.
                                 };
 
                                 entity.point = undefined;
