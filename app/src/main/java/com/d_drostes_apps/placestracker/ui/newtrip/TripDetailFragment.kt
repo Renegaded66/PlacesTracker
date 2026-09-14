@@ -182,6 +182,10 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             (bottomSheet?.layoutParams as? androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams)
                 ?.behavior = null
             bottomSheet?.elevation = 0f
+            // Elevation-Schatten der CardView an der Oberkante aus: der Schatten
+            // zeichnete einen schmalen dunklen Balken zwischen Globus und Trip-
+            // Detail (cardElevation bleibt sonst trotz view.elevation=0 aktiv).
+            (bottomSheet as? androidx.cardview.widget.CardView)?.cardElevation = 0f
 
             // 🌍 Globe-Hinweis einblenden (Design-Sprache der Erlebnis-Detailansicht):
             // lädt ein, das äußere Dashboard-Sheet nach unten zu ziehen und den Globus freizugeben.
