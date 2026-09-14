@@ -111,4 +111,56 @@ class DetailBackNavigationRegressionTest {
             src.contains("navigateToDetail(item, addToBackStack = false)")
         )
     }
+
+    @Test
+    fun `experience detail system back must behave like the back arrow`() {
+        val src = source("EntryDetailFragment.kt")
+        assertTrue(
+            "EntryDetailFragment muss einen OnBackPressedCallback für die Vollbild-Ansicht registrieren",
+            src.contains("onBackPressedDispatcher.addCallback(viewLifecycleOwner")
+        )
+        assertTrue(
+            "System-Zurück im Vollbild-Detail muss BackNavigation.toDashboard nutzen",
+            src.contains("nav.currentDestination?.id == R.id.entryDetailFragment")
+        )
+        assertTrue(
+            "Fremde Destinationen (Editor/Dialog darüber) müssen normal weiterpoppen",
+            src.contains("isEnabled = false")
+        )
+    }
+
+    @Test
+    fun `trip detail system back must behave like the back arrow`() {
+        val src = source("TripDetailFragment.kt")
+        assertTrue(
+            "TripDetailFragment muss einen OnBackPressedCallback für die Vollbild-Ansicht registrieren",
+            src.contains("onBackPressedDispatcher.addCallback(viewLifecycleOwner")
+        )
+        assertTrue(
+            "System-Zurück im Vollbild-Trip-Detail muss BackNavigation.toDashboard nutzen",
+            src.contains("nav.currentDestination?.id == R.id.tripDetailFragment")
+        )
+        assertTrue(
+            "Stop-Dialog/Editor über dem Trip-Detail müssen normal weiterpoppen",
+            src.contains("isEnabled = false")
+        )
+    }
+
+    @Test
+    fun `stop detail inline system back must return to trip detail like the arrow`() {
+        val src = source("TripStopDetailFragment.kt")
+        assertTrue(
+            "TripStopDetailFragment (inline) muss System-Zurück auf den Trip-Kontext umleiten",
+            src.contains("onBackPressedDispatcher.addCallback(viewLifecycleOwner")
+        )
+        assertTrue(
+            "Pfeil und System-Zurück müssen dieselbe zurück-zu-Trip-Logik teilen",
+            src.contains("backToTripContext()")
+        )
+        assertTrue(
+            "Inline-Stop-Zurück muss zum Trip-Detail navigieren statt das Dashboard zu schließen",
+            src.contains("navigateToTripDetail(tripId)") ||
+                src.contains("action_tripStopDetailFragment_to_tripDetailFragment")
+        )
+    }
 }

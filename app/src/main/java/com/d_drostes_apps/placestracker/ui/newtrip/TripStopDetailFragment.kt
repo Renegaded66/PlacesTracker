@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.ImageView
+import androidx.activity.OnBackPressedCallback
 import kotlin.math.roundToInt
 import com.d_drostes_apps.placestracker.data.WeatherIconMapper
 
@@ -18,6 +19,7 @@ import com.d_drostes_apps.placestracker.BuildConfig
 import com.d_drostes_apps.placestracker.PlacesApplication
 import com.d_drostes_apps.placestracker.R
 import com.d_drostes_apps.placestracker.data.TripStop
+import com.d_drostes_apps.placestracker.data.TripDao
 import com.d_drostes_apps.placestracker.ui.feed.FeedFragment
 import com.d_drostes_apps.placestracker.ui.feed.HeroMediaAdapter
 import com.d_drostes_apps.placestracker.data.WeatherRepository
@@ -35,6 +37,8 @@ import java.util.*
 class TripStopDetailFragment : BottomSheetDialogFragment() {
 
     private var stop: TripStop? = null
+    private var stopId: Int = -1
+    private var tripDao: TripDao? = null
 
     /**
      * tripId des geladenen Stops — wird im Async-Load gesetzt. Der Zurück-Pfeil
@@ -57,10 +61,12 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        val stopId = arguments?.getInt("stopId") ?: return
+        val stopIdArg = arguments?.getInt("stopId") ?: return
+        stopId = stopIdArg
         val activity = activity ?: return
         val app = (activity.application as PlacesApplication)
         val tripDao = app.database.tripDao()
+        this.tripDao = tripDao
         val toolbar = view.findViewById<MaterialToolbar>(R.id.toolbar)
         val tvTitle = view.findViewById<TextView>(R.id.tvDetailTitle)
         val tvDate = view.findViewById<TextView>(R.id.tvDetailDate)
@@ -83,23 +89,17 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
         if (isInline) {
             // Keine eigene Karte: Der Globe oben im Dashboard zeigt den Stop
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
-            toolbar.setNavigationOnClickListener {
-                // Stop-Detail vom Dashboard: zurück zum TRIP-DETAIL (nicht Dashboard schließen).
-                // Liegt das Trip-Detail im Inline-Stack (Detail → Stop), einfach poppen;
-                // sonst (Stop direkt vom Dashboard/Globe) das Trip-Detail inline öffnen.
-                lifecycleScope.launch {
-                    val tripId = loadedTripId ?: tripDao.getStopById(stopId)?.tripId
-                    if (tripId != null) {
-                        if (parentFragmentManager.backStackEntryCount > 0) {
-                            parentFragmentManager.popBackStack()
-                        } else {
-                            (parentFragment as? FeedFragment)?.navigateToTripDetail(tripId)
-                        }
-                    } else if (isAdded) {
-                        dismiss()
-                    }
+            toolbar.setNavigationOnClickListener { backToTripContext() }
+
+            // System-Zurück konsistent zum Pfeil: Stop-Detail inline → zurück zum
+            // TRIP-DETAIL (poppen oder — bei direkt vom Dashboard geöffnetem Stop —
+            // Trip-Detail ohne BackStack-Eintrag nachziehen). NICHT vom FeedFragment-
+            // Callback schließen lassen (das ginge sonst direkt zum Dashboard).
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    backToTripContext()
                 }
-            }
+            })
             // Bottom-Puffer + Globe-Hint (wie in EntryDetailFragment)
             view.findViewById<View>(R.id.llDetailContent)?.setPadding(0, 0, 0, (110 * resources.displayMetrics.density).toInt())
             view.findViewById<com.google.android.material.card.MaterialCardView>(R.id.cvGlobeHint)?.visibility = View.VISIBLE
@@ -332,6 +332,31 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
                 val lat = coords[0].trim().toDoubleOrNull() ?: return@launch
                 val lon = coords[1].trim().toDoubleOrNull() ?: return@launch
                 (parentFragment as? FeedFragment)?.zoomGlobeTo(lat, lon)
+            }
+        }
+    }
+
+    /**
+     * Inline-Zurück: zum TRIP-DETAIL (nicht zum Dashboard schließen), geteilt von
+     * Zurück-Pfeil und System-Zurück. Liegt das Trip-Detail im Inline-Stack
+     * (Detail → Stop), einfach poppen; sonst (Stop direkt vom Dashboard/Globe
+     * geöffnet) das Trip-Detail inline OHNE BackStack-Eintrag nachziehen, damit
+     * der nächste Zurück-Klick direkt zum Dashboard führt und nicht den Stop
+     * wiederherstellt. Race-sicher: loadedTripId mit DAO-Fallback.
+     */
+    private fun backToTripContext() {
+        lifecycleScope.launch {
+            val dao = tripDao
+            val sid = stopId
+            val tripId = loadedTripId ?: if (dao != null && sid >= 0) dao.getStopById(sid)?.tripId else null
+            if (tripId != null) {
+                if (parentFragmentManager.backStackEntryCount > 0) {
+                    parentFragmentManager.popBackStack()
+                } else {
+                    (parentFragment as? FeedFragment)?.navigateToTripDetail(tripId)
+                }
+            } else if (isAdded) {
+                dismiss()
             }
         }
     }

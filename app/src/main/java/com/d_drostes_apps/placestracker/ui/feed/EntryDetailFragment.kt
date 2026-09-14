@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -86,6 +87,26 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
             toolbar.setNavigationOnClickListener {
                 com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
             }
+
+            // System-Zurück konsistent zum Pfeil: Vollbild-Detail → direkt zum Dashboard.
+            // Gate: nur solange dieses Fragment die aktuelle Nav-Destination ist — ein
+            // darüberliegender Editor/Dialog (z.B. NewEntry über action_entryDetailFragment_to_newEntryFragment)
+            // poppt weiter normal mit der System-Zurück-Geste.
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val nav = findNavController()
+                    if (nav.currentDestination?.id == R.id.entryDetailFragment) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    } else {
+                        // Darüberliegende Destination (Editor/Dialog) normal poppen lassen;
+                        // danach wieder aktivieren, damit der nächste Back auf dem Detail
+                        // erneut zum Dashboard führt.
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            })
         }
 
         // Schwebende Toolbar via DetailChrome: Hero laeuft dahinter durch, Scrim blendet ein

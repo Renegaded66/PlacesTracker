@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
@@ -229,6 +230,27 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             toolbar.setNavigationOnClickListener {
                 com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
             }
+
+            // System-Zurück konsistent zum Pfeil: Vollbild-Trip-Detail → direkt zum Dashboard.
+            // Gate: nur solange dieses Fragment die aktuelle Nav-Destination ist — das
+            // Stop-Detail-Dialog-Fragment (action_tripDetailFragment_to_tripStopDetailFragment)
+            // und der Trip-Editor (action_tripDetailFragment_to_newTripFragment) darüber
+            // poppen weiter normal (zurück zum Trip-Detail bzw. Editor-Stack).
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val nav = findNavController()
+                    if (nav.currentDestination?.id == R.id.tripDetailFragment) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    } else {
+                        // Darüberliegende Destination (Stop-Dialog/Trip-Editor) normal poppen
+                        // lassen; danach wieder aktivieren, damit der nächste Back auf dem
+                        // Detail erneut zum Dashboard führt.
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            })
 
             if (bottomSheet != null) {
                 try {
