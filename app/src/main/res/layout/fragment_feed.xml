@@ -22,7 +22,8 @@
 
     <!-- 📋 Feed-Sheet als echtes BottomSheet (direktes Kind des CoordinatorLayout):
          COLLAPSED (Peek 38%) = Standard-Ansicht, Globe oben sichtbar
-         Runterziehen         = HIDDEN → Globe fullscreen
+         Runterziehen         = stoppt an COLLAPSED (Peek) → Sheet bleibt IMMER
+                                zumindest teilweise sichtbar, nie wegdragbar
          Hochziehen           = HALF/EXPANDED → Liste fullscreen
          Beim Wischen folgt der Globe dynamisch der Sheet-Kante (Resize wie früher bewährt). -->
     <LinearLayout
@@ -34,7 +35,7 @@
         app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior"
         app:behavior_peekHeight="280dp"
         app:behavior_halfExpandedRatio="0.2"
-        app:behavior_hideable="true"
+        app:behavior_hideable="false"
         app:behavior_skipCollapsed="false"
         app:behavior_fitToContents="false"
         app:behavior_expandedOffset="16dp">
