@@ -196,6 +196,13 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         val globeSync = object : BottomSheetBehavior.BottomSheetCallback() {
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 syncGlobeToSheetTop(bottomSheet.top)
+                // Nach jeder State-Änderung einen frischen Frame erzwingen:
+                // Cesium rendert im requestRenderMode nur auf Anfrage — ohne
+                // Render-Trigger bliebe der Globe nach einem Sheet-Settle schwarz.
+                if (::cesiumWebView.isInitialized) {
+                    cesiumWebView.invalidate()
+                    forceGlobeRender()
+                }
                 // FAB nur im Dashboard zeigen — nie bei offenem Detail.
                 // Vorher stand hier "nur bei STATE_HIDDEN ausblenden": Dadurch hat
                 // dieser Callback den Button bei JEDEM Sheet-State != HIDDEN wieder
@@ -1076,6 +1083,26 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         }
     }
 
+    /**
+     * Cesium dazu bringen, einen frischen Frame zu zeichnen (requestRenderMode!).
+     *
+     * Der WebView wird bei Sheet-Resizes in der HÖHE verändert; genau dieses Resize
+     * triggert das JS-window.resize-Event, das Cesiums Viewer als Render-Auftrag
+     * interpretiert. Ist die Höhe bereits korrekt (kein Resize nötig), kommt dieses
+     * Event nicht — die Szene bleibt eingefroren (schwarzer Globus), bis der Nutzer
+     * das Sheet bewegt. Deshalb wird das resize-Event hier notfalls manuell
+     * ausgelöst. (Der Aufruf wirkt als "kleiner Ruck", der den Globus erscheinen
+     * lässt — nur eben programmatisch statt durch Nutzerinteraktion.)
+     */
+    private fun forceGlobeRender() {
+        if (::cesiumWebView.isInitialized) {
+            cesiumWebView.evaluateJavascript(
+                "javascript:window.dispatchEvent(new Event('resize'));",
+                null
+            )
+        }
+    }
+
     fun navigateToDetail(item: FeedItem, stopId: Int? = null, addToBackStack: Boolean = true) {
         val fragment = when {
             stopId != null -> TripStopDetailFragment().apply {
@@ -1131,7 +1158,27 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         // User kann hochziehen (HALF/EXPANDED) oder runterziehen (stoppt am Peek;
         // geschlossen wird nur über den Zurück-Pfeil bzw. handleBack/closeDetail).
         // post(): erst nach dem Layout-Pass setzen, sonst springt das Sheet.
-        detailContainer.post { detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED }
+        detailContainer.post {
+            detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
+            // 🌟 Fix "schwarzer Globus": Beim Öffnen eines Details feuert KEIN
+            // Sheet-Callback (State war schon COLLAPSED) — die WebView-Höhe bleibt
+            // auf der alten Feed-Kante stehen und Cesium (requestRenderMode) rendert
+            // nichts Neues. Deshalb hier explizit: Höhe an die Detail-Sheet-Kante
+            // koppeln + einen Frame erzwingen — das ist der programmatische
+            // "kleine Ruck", der den Globus sonst erst beim Ziehen erscheinen lässt.
+            detailContainer.post {
+                if (::cesiumWebView.isInitialized) {
+                    val lp = cesiumWebView.layoutParams
+                    val sheetTop = detailContainer.top
+                    if (lp != null && lp.height != sheetTop && sheetTop > 0) {
+                        lp.height = sheetTop
+                        cesiumWebView.layoutParams = lp
+                    }
+                    cesiumWebView.invalidate()
+                    forceGlobeRender()
+                }
+            }
+        }
         
         val transaction = childFragmentManager.beginTransaction()
             .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
