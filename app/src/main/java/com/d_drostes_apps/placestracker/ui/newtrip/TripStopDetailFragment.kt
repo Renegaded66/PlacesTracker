@@ -89,15 +89,15 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
         if (isInline) {
             // Keine eigene Karte: Der Globe oben im Dashboard zeigt den Stop
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
-            toolbar.setNavigationOnClickListener { backToTripContext() }
+            toolbar.setNavigationOnClickListener {
+                // Inline immer direkt zum Dashboard (kein innerer BackStack-Pop).
+                (parentFragment as? FeedFragment)?.closeDetail()
+            }
 
-            // System-Zurück konsistent zum Pfeil: Stop-Detail inline → zurück zum
-            // TRIP-DETAIL (poppen oder — bei direkt vom Dashboard geöffnetem Stop —
-            // Trip-Detail ohne BackStack-Eintrag nachziehen). NICHT vom FeedFragment-
-            // Callback schließen lassen (das ginge sonst direkt zum Dashboard).
+            // System-Zurück konsistent zum Pfeil: Stop-Detail inline → Dashboard.
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    backToTripContext()
+                    (parentFragment as? FeedFragment)?.closeDetail()
                 }
             })
             // Bottom-Puffer + Globe-Hint (wie in EntryDetailFragment)

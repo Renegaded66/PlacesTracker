@@ -165,7 +165,8 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
             toolbar.setNavigationOnClickListener {
-                (parentFragment as? FeedFragment)?.handleBack()
+                // Inline immer direkt zum Dashboard (kein innerer BackStack-Pop).
+                (parentFragment as? FeedFragment)?.closeDetail()
             }
 
             // Inline läuft TripDetail IM äußeren Detail-BottomSheet des Dashboards

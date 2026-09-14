@@ -77,7 +77,9 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
             // zweiten WebGL-Kontexts. Drag-Handle bleibt sichtbar: signalisiert Ziehbarkeit.
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
             toolbar.setNavigationOnClickListener {
-                (parentFragment as? FeedFragment)?.handleBack()
+                // Inline immer direkt zum Dashboard (kein innerer BackStack-Pop,
+                // der das Sheet nur auf eine andere Detail-Ebene schiebt).
+                (parentFragment as? FeedFragment)?.closeDetail()
             }
             // Bottom-Puffer inline: Space fuer Globe-Hint + Scrollkomfort
             view.findViewById<View>(R.id.llDetailContent)?.setPadding(0, 0, 0, (110 * resources.displayMetrics.density).toInt())

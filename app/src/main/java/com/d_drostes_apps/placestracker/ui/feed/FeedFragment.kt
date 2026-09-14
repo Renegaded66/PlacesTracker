@@ -486,6 +486,22 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         setupFilters(view)
         setupViewMode(view)
         maybeShowOnboardingHint(view)
+
+        // Process-Death-/Config-Restore bereinigen: Android stellt die View-Sichtbarkeit
+        // aus dem SavedState wieder her (detailContainer war sichtbar) und legt alte
+        // Detail-Fragmente in den Container — ohne diesen Reset säße nach dem Neustart
+        // ein "Zombie-Detail" (Fragment-Fetzen unter schwarzem Balken) im Dashboard.
+        if (savedInstanceState != null) {
+            detailContainer.post {
+                if (detailContainer.isVisible) {
+                    closeDetail()
+                    // Nach dem Reset wieder im Standard-Dashboard-Zustand starten.
+                    try {
+                        BottomSheetBehavior.from(feedListLayout).state = BottomSheetBehavior.STATE_HALF_EXPANDED
+                    } catch (_: Exception) {}
+                }
+            }
+        }
     }
 
     /**
