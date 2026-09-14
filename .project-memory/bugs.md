@@ -32,20 +32,16 @@
 5. Sheet-Starts: Feed HALF 0.4 / Peek 120dp; Detail HALF (dynamisch:
    (80dp-Chrome+400dp-Hero)/ScreenH, coerce 0.5..0.9) / Peek 88dp;
    hideable=false; COLLAPSED = unterste Position, HALF = Ratio-Start.
-6. **Markergrößen (kalibriert, Geräte-Regel!)**: Billboard-Pixel sind SCREEN-
-   SPACE (136px bleiben 136px bei jeder Kameradistanz). Dashboard: Stops
-   gebündelt als 30px-Cluster = „passt". Trip-Zoom (viewer.zoomTo auf die
-   Route-Bounding-Sphere, ~15-25 km): dieselben Einzelkreise dominieren
-   die Stadtansicht = „riesig". Seit d279062: MARKER_SBD =
-   NearFarScalar(20000, 0.35, 10000000, 1.0) statisch am Konstruktor
-   (dynamisches Setzen verboten — fix10 machte Marker unsichtbar).
-   Verifiziert: 14.000 km → 1.0 (136px), 19 km → 0.35 (48px).
-   **Diary-Icon: Canvas-Rendering mit IDENTISCHER Foto-Geometrie** (112px-
-   Kreis + 4px Rand + 12px Tipp-Rand, Path2D-Glyph auf 62%). NIE SVG mit
-   viewBox auf Billboard-Breite strecken — der Kreis füllt dann das ganze
-   Billboard („massiv zu groß" neben Fotos mit transparentem Rand).
-   Cluster: NIE scaleByDistance; CLUSTER_CANVAS = CLUSTER_SIZE+24
-   (createRoundImage addiert +24 intern).
+6. **Markergrößen (GERÄTE-BEWEIS, fix13 = cb87791)**: JEDE Form von
+   scaleByDistance (dynamisch fix10, statisch fix11/12) machte Marker auf
+   dem Gerät willkürlich unsichtbar — VERBOTEN. Stabiler Zustand = GAR
+   KEINE Distanz-Skalierung (fix9): Screen-space-Pixel konstant bei
+   jeder Kameradistanz. Feed-Marker: 112px Kreis/136px Billboard.
+   Diary: Canvas-Rendering in Foto-Geometrie (d279062), Path2D-Glyph 62%.
+   Trip-„Riesig" STRUKTURELL gelöst: setTripPath-Route-Marker bekommen
+   eigene kompakte Größe ROUTE_MARKER_SIZE=40px (Canvas 64px), Platz-
+   halter-Punkt 22px — NICHT die Feed-Marker-Geometrie.
+   Cluster: CLUSTER_CANVAS = CLUSTER_SIZE+24 (createRoundImage +24 intern).
 7. **Schwarzer Balken Detail-Sheet-Kante**: Fragment-Root opak (colorSurface statt
    windowBackground/transparent) + WebView-Höhe +2px Überlappung — die 2px sind
    unter dem Sheet unsichtbar, schließen aber die asynchrone onSlide-Lücke.
