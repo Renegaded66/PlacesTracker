@@ -297,49 +297,6 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     const CLUSTER_SIZE = 44;
     const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
 
-    // Entfernungsskala: Bei typischen Zoom-Leveln (Kamera < ~8000 km) sind
-    // Einzel-Icons voll groß. Erst in der weiten Überblicksansicht schrumpfen
-    // sie sanft auf 75 %, damit der Globus nicht überladen wirkt.
-    const ICON_SCALE_DISTANCE = new Cesium.NearFarScalar(1000, 1.0, 8000000, 0.75);
-
-    // Render-Antrieb für Fades: requestRenderMode zeichnet nur bei Bedarf (Kameras,
-    // Datenänderungen). Eine reine CallbackProperty-Animation würde sonst einfrieren
-    // (bekannter Cesium-requestRenderMode-Effekt — exakt das, was früher die
-    // Pop-in-Skalierung unsichtbar machte: die Frames wurden nie nachgezogen).
-    // Solange mindestens eine Einblendung läuft, fordert der preRender-Hook jeden
-    // Frame ein Rendering an (dokumentiertes Muster für requestRenderMode).
-    let fadeActiveUntil = 0;
-    function markFadeActive(seconds) {
-        fadeActiveUntil = Math.max(fadeActiveUntil, Date.now() + seconds * 1000);
-        viewer.scene.requestRender();
-    }
-    viewer.scene.preRender.addEventListener(function () {
-        if (Date.now() < fadeActiveUntil) viewer.scene.requestRender();
-    });
-
-    // WICHTIG: Alle Animationen laufen über Date.now() (Wanduhr), NICHT über
-    // viewer.clock.currentTime — die Cesium-Uhr steht still (shouldAnimate=false),
-    // genau daran ist die alte Pop-in-Skalierung eingefroren (Icons winzig).
-    function easedProgress(seconds, startMs) {
-        const t = Math.min(Math.max(Date.now() - startMs, 0) / (seconds * 1000), 1);
-        return 1 - Math.pow(1 - t, 3); // easeOutCubic
-    }
-
-    // Fade-in-Helfer: lassen Marker beim Erscheinen sanft einblenden (alpha 0→1).
-    // Achtung: NUR für point.color/point.outlineColor verwenden. Billboard.color
-    // darf NICHT moduliert werden (Geräte-Beweis: macht Marker unsichtbar).
-    function fadeInAlpha(seconds) {
-        markFadeActive(seconds);
-        const start = Date.now();
-        return new Cesium.CallbackProperty(() => easedProgress(seconds, start), false);
-    }
-    function fadeInColor(cssColor, seconds) {
-        markFadeActive(seconds);
-        const base = Cesium.Color.fromCssColorString(cssColor);
-        const start = Date.now();
-        return new Cesium.CallbackProperty(() => base.withAlpha(easedProgress(seconds, start)), false);
-    }
-
     // enable clustering for dense friend markers
     markerDataSource.clustering.enabled = true;
     markerDataSource.clustering.pixelRange = 6; // cluster only on real overlap (>=3 Marker), damit Pins einzeln tappbar bleiben
@@ -358,15 +315,6 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 cluster.billboard.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
                 // 🌟 FIX: Cluster bleiben beim Rauszoomen immer sichtbar!
                 cluster.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
-                // 🌟 Sanftes Einblenden statt hartem Erscheinen (0.4s, alpha 0→1)
-                cluster._fadeStart = Date.now();
-                markFadeActive(0.4);
-                // Kein color-Callback am Cluster-Billboard (Geräte-Beweis: Billboard-
-                // color-Modulation macht die Marker unsichtbar — siehe crossFade).
-                cluster.billboard.scale = new Cesium.CallbackProperty(() => {
-                    const t = Math.min((Date.now() - cluster._fadeStart) / 400, 1);
-                    return 0.2 + 0.8 * (1 - Math.pow(1 - t, 3));
-                }, false);
                 viewer.scene.requestRender();
             }
         });
@@ -476,43 +424,31 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             if (!imageUrl.startsWith("data:")) img.crossOrigin = "anonymous";
 
             img.onload = () => {
-                try {
-                    const c = baseSize / 2; const r = size / 2; // sichtbarer Kreis, Rand = vergrößerte Tapp-Fläche
-                    ctx.save(); ctx.beginPath(); ctx.arc(c, c, r + 1, 0, Math.PI * 2);
-                    ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill(); ctx.restore();
-                    ctx.save(); ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.clip();
-                    ctx.drawImage(img, c - r, c - r, r * 2, r * 2); ctx.restore();
-                    ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
-                    ctx.strokeStyle = borderColor; ctx.lineWidth = 4; ctx.stroke();
+                const c = baseSize / 2; const r = size / 2; // sichtbarer Kreis, Rand = vergrößerte Tapp-Fläche
+                ctx.save(); ctx.beginPath(); ctx.arc(c, c, r + 1, 0, Math.PI * 2);
+                ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill(); ctx.restore();
+                ctx.save(); ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.clip();
+                ctx.drawImage(img, c - r, c - r, r * 2, r * 2); ctx.restore();
+                ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
+                ctx.strokeStyle = borderColor; ctx.lineWidth = 4; ctx.stroke();
 
-                    // Count-Badge bei Clustern (>1): zeigt gebündelte Marker
-                    if (count > 1) {
-                        const label = count > 99 ? "99+" : String(count);
-                        ctx.font = "bold " + (label.length > 1 ? 14 : 17) + "px sans-serif";
-                        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-                        const bw = label.length > 1 ? 26 : 22;
-                        const bcx = c + r - 4, bcy = c - r + 4;
-                        ctx.beginPath(); ctx.arc(bcx, bcy, bw / 2, 0, Math.PI * 2);
-                        ctx.fillStyle = "rgba(20,20,20,0.92)"; ctx.fill();
-                        ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
-                        ctx.fillStyle = "#ffffff";
-                        ctx.fillText(label, bcx, bcy + 1);
-                    }
-
-                    // Einige ältere Android-WebView-GPUs können kein WebP-Encoding —
-                    // dann schlägt toDataURL fehl und der Marker bliebe nur ein
-                    // Farbpunkt. Fallback: PNG (größer, aber überall unterstützt).
-                    let resultUrl = null;
-                    try {
-                        resultUrl = canvas.toDataURL("image/webp", 0.6);
-                    } catch (e) {
-                        resultUrl = canvas.toDataURL("image/png");
-                    }
-                    roundImageCache.set(cacheKey, resultUrl);
-                    resolve(resultUrl);
-                } catch (e) {
-                    resolve(null);
+                // Count-Badge bei Clustern (>1): zeigt gebündelte Marker
+                if (count > 1) {
+                    const label = count > 99 ? "99+" : String(count);
+                    ctx.font = "bold " + (label.length > 1 ? 14 : 17) + "px sans-serif";
+                    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                    const bw = label.length > 1 ? 26 : 22;
+                    const bcx = c + r - 4, bcy = c - r + 4;
+                    ctx.beginPath(); ctx.arc(bcx, bcy, bw / 2, 0, Math.PI * 2);
+                    ctx.fillStyle = "rgba(20,20,20,0.92)"; ctx.fill();
+                    ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillText(label, bcx, bcy + 1);
                 }
+
+                const resultUrl = canvas.toDataURL("image/webp", 0.6);
+                roundImageCache.set(cacheKey, resultUrl);
+                resolve(resultUrl);
             };
             img.onerror = () => { resolve(null); };
             img.src = imageUrl;
@@ -547,42 +483,6 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         });
     };
 
-    // Gemeinsamer Foto-Fade: Point (Farb-Punkt) blendet aus, während das
-    // Foto-Billboard einblendet und sanft hineinschaltet (0.45s, easeOutCubic).
-    // So erscheint jedes Icon weich — ohne hartes Umschalten Punkt→Foto.
-    //
-    // WICHTIG (Geräte-Beweis): KEINE color-Modulation am Billboard! 66b1d94
-    // (nachweislich funktionierender Stand) zeichnete die Fotos ohne billboard.color;
-    // 928ad11 fügte color-Callbacks hinzu, seitdem sind auf dem Gerät ALLE
-    // Vorschaubilder verschwunden — auch mit korrektem Cesium.Color-Objekt.
-    // Der Fade läuft stattdessen über scale (unten im Callback), der Point-Fade
-    // hier über point.color/point.outlineColor.
-    function crossFadePointToPhoto(entity, imageUrl, borderColor) {
-        const photoSeconds = 0.45;
-        const appearStart = Date.now();
-        const typeColor = Cesium.Color.fromCssColorString(entity._typeColor || "#FF0000");
-        const border = Cesium.Color.fromCssColorString(borderColor);
-        entity.point.color = new Cesium.CallbackProperty(() => {
-            const fade = easedProgress(photoSeconds, appearStart);
-            return typeColor.withAlpha(1 - fade);
-        }, false);
-        entity.point.outlineColor = new Cesium.CallbackProperty(() => {
-            const fade = easedProgress(photoSeconds, appearStart);
-            return border.withAlpha(0.35 * (1 - fade));
-        }, false);
-        entity.billboard = {
-            image: imageUrl,
-            width: MARKER_BILLBOARD,
-            height: MARKER_BILLBOARD,
-            verticalOrigin: Cesium.VerticalOrigin.CENTER,
-            heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-            scaleByDistance: ICON_SCALE_DISTANCE,
-            scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(photoSeconds, appearStart), false)
-        };
-        viewer.scene.requestRender();
-    }
-
     function addMarkerToSource(source, item, id, typeColor, borderColor = "#ffffff") {
         // 🌟 FIX 2: Absturz-Schutz für Tagebücher ohne Standort!
         if (item.lat === undefined || item.lat === null || item.lon === undefined || item.lon === null) return;
@@ -592,12 +492,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             // 🌟 FIX 3: Punkt sofort zeichnen und IMMER über der Erde halten
             point: {
                 pixelSize: MARKER_SIZE,
-                color: fadeInColor(typeColor || "#FF0000", 0.5),
-                outlineColor: Cesium.Color.fromCssColorString(borderColor).withAlpha(0.35),
+                color: Cesium.Color.fromCssColorString(typeColor || "#FF0000"),
+                outlineColor: Cesium.Color.fromCssColorString(borderColor),
                 outlineWidth: 2,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                scaleByDistance: ICON_SCALE_DISTANCE
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
             }
         });
         entity._customId = id;
@@ -610,16 +509,30 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         if (item.image && item.image !== "" && item.image !== "null") {
             createRoundImage(item.image, typeColor, 0, borderColor).then(finalImageUrl => {
                 if (finalImageUrl) {
-                    crossFadePointToPhoto(entity, finalImageUrl, borderColor);
+                    entity.billboard = {
+                        image: finalImageUrl,
+                        width: MARKER_BILLBOARD,
+                        height: MARKER_BILLBOARD,
+                        verticalOrigin: Cesium.VerticalOrigin.CENTER,
+                        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                        scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.7)
+                    };
+                    // 🌟 Pop-in-Animation: Marker skaliert beim Laden von 0.2 auf 1 (easeOutCubic)
+                    const appearStart = viewer.clock.currentTime;
+                    entity.billboard.scale = new Cesium.CallbackProperty(() => {
+                        const elapsed = viewer.clock.currentTime.secondsOfDay - appearStart.secondsOfDay;
+                        const t = Math.min(elapsed / 0.45, 1);
+                        const eased = 1 - Math.pow(1 - t, 3);
+                        return 0.2 + 0.8 * eased;
+                    }, false);
+                    entity.point = undefined; // Punkt verstecken, sobald das Bild da ist
                     entity._safeImageUrl = finalImageUrl;
+                    viewer.scene.requestRender();
                 }
             });
         } else if (item.type === "diary") {
-            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen (sanft einblendend).
-            // Kein color am Billboard (Geräte-Beweis: 66b1d94 zeichnete ohne color,
-            // 928ad11 mit color-Callback machte alles unsichtbar — siehe crossFade).
-            const diaryStart = Date.now();
-            markFadeActive(0.5);
+            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen
             entity.billboard = {
                 image: getDiaryIcon(typeColor),
                 width: MARKER_BILLBOARD,
@@ -627,14 +540,10 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                 disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                scaleByDistance: ICON_SCALE_DISTANCE,
-                scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(0.5, diaryStart), false)
+                scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.7)
             };
             entity.point = undefined;
         }
-        // Marker ohne Bild (z.B. Trip-Stops ohne Foto): der Farb-Punkt bleibt mit
-        // seinem fadeInColor sichtbar; der weiße Rand (statisch 0.35) passt zum
-        // Startwert des Foto-Crossfades — kein zusätzlicher Eingriff nötig.
         viewer.scene.requestRender();
     }
 
@@ -709,34 +618,27 @@ window.setTripPath = function(data) {
                 if (prevPos && item.transportMode && svgPaths[item.transportMode]) {
                     const midPos = Cesium.Cartesian3.lerp(prevPos, pos, 0.5, new Cesium.Cartesian3());
                     const maxVisibility = Math.max(Cesium.Cartesian3.distance(prevPos, pos) * 4.0, 50000.0);
-                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility), scale: new Cesium.CallbackProperty(() => 0.2 + 0.8 * easedProgress(0.45, Date.now()), false) } }));
+                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility) } }));
                 }
                 if (!item.isMini) {
 
                     const color = "#FF0000";
-                    const stopStart = Date.now();
-                    markFadeActive(0.4);
 
                     const entity = viewer.entities.add({
                         position: pos,
                         point: {
                             pixelSize: MARKER_SIZE,
-                            color: fadeInColor(color, 0.4),
-                            outlineColor: new Cesium.CallbackProperty(() => {
-                                const t = easedProgress(0.4, stopStart);
-                                return Cesium.Color.WHITE.withAlpha(0.35 * (1 - t));
-                            }, false),
+                            color: Cesium.Color.RED,
+                            outlineColor: Cesium.Color.WHITE,
                             outlineWidth: 3,
                             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                            disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                            scaleByDistance: ICON_SCALE_DISTANCE
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY
                         }
                     });
 
                     if(item.id) entity._customId = "stop_" + item.id;
 
                     entity._itemData = item;
-                    entity._typeColor = color;
 
                     detailEntities.push(entity);
 
@@ -746,7 +648,17 @@ window.setTripPath = function(data) {
 
                             if (img) {
 
-                                crossFadePointToPhoto(entity, img, "#ffffff");
+                                entity.billboard = {
+                                    image: img,
+                                    width: MARKER_BILLBOARD,
+                                    height: MARKER_BILLBOARD,
+                                    verticalOrigin: Cesium.VerticalOrigin.CENTER,
+                                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
+                                    scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.7)
+                                };
+
+                                entity.point = undefined;
 
                                 viewer.scene.requestRender();
                             }
@@ -756,16 +668,11 @@ window.setTripPath = function(data) {
 
                 } else {
 
-                    const miniStart = Date.now();
-                    markFadeActive(0.5);
                     detailEntities.push(viewer.entities.add({
                         position: pos,
                         point: {
                             pixelSize: 10,
-                            color: new Cesium.CallbackProperty(() => {
-                                const t = easedProgress(0.5, miniStart);
-                                return Cesium.Color.WHITE.withAlpha(0.8 * t);
-                            }, false),
+                            color: Cesium.Color.WHITE.withAlpha(0.8),
                             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                             disableDepthTestDistance: 0
                         }

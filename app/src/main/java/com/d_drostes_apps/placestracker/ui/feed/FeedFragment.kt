@@ -106,6 +106,18 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
     fun getGlobe(): WebView = cesiumWebView
 
+    /** WebView-Höhe an die aktuelle Sheet-Oberkante koppeln → der Globus wird
+     *  dynamisch kleiner, wenn das untere Fragment größer gezogen wird. */
+    private fun syncGlobeToSheetTop(sheetTop: Int) {
+        if (::cesiumWebView.isInitialized) {
+            val lp = cesiumWebView.layoutParams
+            if (lp != null && lp.height != sheetTop && sheetTop > 0) {
+                lp.height = sheetTop
+                cesiumWebView.layoutParams = lp
+            }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -182,22 +194,20 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         // Sichtbarkeit: nur wenn ein Detail offen ist
         detailContainer.visibility = View.GONE
 
-        // 🌟 Der Globe füllt den GANZEN Bildschirm hinter den Sheets (match_parent,
-        // KEIN Höhen-Resize mehr). Früher wurde die WebView-Höhe an die Sheet-Kante
-        // gekoppelt — das verzerrte die 3D-Szene (Aspect-Ratio-Änderung = "Globus
-        // stretcht sich") und lieferte Cesium ungerade Viewport-Höhen + künstliche
-        // resize-Events, was auf Android den Frustum-Bug "Invalid array length" in
-        // createPotentiallyVisibleSet auslöste. Jetzt decken die opaken Sheets den
-        // Globus einfach zu/auf: gleiche Kamerageometrie, kein Verzerren, kein
-        // Crash. Ein Render-Trigger nach Sheet-Bewegungen ist unnötig (der Frame
-        // bleibt im requestRenderMode stehen, der sichtbare Bereich ändert sich
-        // nur durch die opaken Sheets).
+        // 🌟 Der Globe füllt den ganzen Bildschirm hinter den Sheets. Der WebView folgt
+        // dynamisch der unteren Sheet-Kante (Resize wie vor Wochen bewährt): Wird das
+        // untere Fragment größer gezogen, schrumpft der Globus entsprechend — die
+        // Weltkugel bleibt immer vollständig im sichtbaren Bereich. Beide Sheets
+        // (Feed-Liste + Detail) teilen sich einen Callback.
         val feedSheetBehavior = BottomSheetBehavior.from(view.findViewById(R.id.feedListLayout))
 
         val globeSync = object : BottomSheetBehavior.BottomSheetCallback() {
             override fun onStateChanged(bottomSheet: View, newState: Int) {
-                // Nur ein sanfter Re-Composite (ohne JS-Resize!) nach dem Settle,
-                // falls der Compositor zwischenzeitlich einen Frame ausließ.
+                syncGlobeToSheetTop(bottomSheet.top)
+                // Nach dem Settle re-compositen (kein JS-Resize-Event — das kann
+                // bei Cesium-Frustum-Berechnung auf manchen GPUs crashen; ein
+                // View-invalidate reicht, damit der neue WebView-Ausschnitt
+                // gezeichnet wird).
                 if (::cesiumWebView.isInitialized) {
                     cesiumWebView.invalidate()
                 }
@@ -210,7 +220,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             }
 
             override fun onSlide(bottomSheet: View, slideOffset: Float) {
-                // bewusst leer: kein Höhen-Sync, keine Resizes — das Sheet verdeckt nur.
+                syncGlobeToSheetTop(bottomSheet.top)
             }
         }
         feedSheetBehavior.addBottomSheetCallback(globeSync)
@@ -229,6 +239,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         // sichtbar (~60%), Liste unten. Runterziehen → COLLAPSED (88dp-Peek)
         // = Globe fast Vollbild (Rest-Streifen bleibt hochziehbar), hoch → EXPANDED.
         feedSheetBehavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+        // Initialer Sync: WebView-Höhe an die aktuelle Sheet-Kante koppeln, damit
+        // der Globus von Anfang an im sichtbaren Bereich liegt.
+        view.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                val sheetTop = view.findViewById<View>(R.id.feedListLayout).top
+                if (sheetTop > 0) {
+                    view.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    syncGlobeToSheetTop(sheetTop)
+                }
+            }
+        })
 
         // Rückkehr aus Globe-Fullscreen: Tippen auf den freigelegten Globus oder ein
         // kleiner "Feed anzeigen"-Griff holt die Liste zurück.
@@ -1117,6 +1138,15 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         // post(): erst nach dem Layout-Pass setzen, sonst springt das Sheet.
         detailContainer.post {
             detailSheetBehavior?.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            // Beim Öffnen feuert evtl. kein Sheet-Callback (State war schon HALF/COLLAPSED).
+            // WebView-Höhe explizit an die Detail-Sheet-Kante koppeln, damit der Globus
+            // sofort in der richtigen Größe steht (nicht erst beim ersten Ziehen).
+            detailContainer.post {
+                if (::cesiumWebView.isInitialized) {
+                    syncGlobeToSheetTop(detailContainer.top)
+                    cesiumWebView.invalidate()
+                }
+            }
         }
         
         val transaction = childFragmentManager.beginTransaction()
@@ -1157,10 +1187,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             }
         } catch (_: Exception) {}
 
-        // 3) Sheet-Zustände zurücksetzen (Dashboard: Feed-Sheet auf HALF 0.4)
+        // 3) Sheet-Zustände zurücksetzen (Dashboard: Feed-Sheet auf HALF 0.4) +
+        //    Globus-Höhe wieder an die Feed-Kante koppeln.
         try {
             detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
-            BottomSheetBehavior.from(feedListLayout).state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            val feedBehavior = BottomSheetBehavior.from(feedListLayout)
+            feedBehavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            feedListLayout.post {
+                if (isAdded && ::cesiumWebView.isInitialized && cesiumWebView.isAttachedToWindow) {
+                    syncGlobeToSheetTop(feedListLayout.top)
+                }
+            }
         } catch (_: Exception) {}
 
         cesiumWebView.evaluateJavascript("javascript:if(window.resetGlobeView) window.resetGlobeView();", null)
