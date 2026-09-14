@@ -606,23 +606,32 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                     if (isInline) (parentFragment as? FeedFragment)?.closeDetail()
                 }
 
-                toolbar.menu.findItem(R.id.action_edit)?.apply {
-                    isVisible = true
-                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                }
-                toolbar.menu.findItem(R.id.action_delete)?.apply {
-                    isVisible = true
-                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                }
-                toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
-
-                if (toolbar.menu.findItem(R.id.action_share) == null) {
-                    toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
-                        setIcon(R.drawable.ic_share)
+                // Inline im Dashboard-Sheet: keine Bearbeiten-/Lösch-Aktionen in der
+                // Toolbar (dort steuert nur der Pfeil zurück). Fullscreen behält alles.
+                if (parentFragment is FeedFragment) {
+                    toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_share)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
+                    view.findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.fabEditTrip)?.visibility = View.GONE
+                } else {
+                    toolbar.menu.findItem(R.id.action_edit)?.apply {
+                        isVisible = true
                         setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
                     }
+                    toolbar.menu.findItem(R.id.action_delete)?.apply {
+                        isVisible = true
+                        setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                    }
+                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
+                    if (toolbar.menu.findItem(R.id.action_share) == null) {
+                        toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
+                            setIcon(R.drawable.ic_share)
+                            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                        }
+                    }
+                    toolbar.menu.findItem(R.id.action_share)?.isVisible = true
                 }
-                toolbar.menu.findItem(R.id.action_share)?.isVisible = true
             }
 
         lifecycleScope.launch {

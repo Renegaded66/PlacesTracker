@@ -168,6 +168,14 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
         }
 
         toolbar.inflateMenu(R.menu.menu_entry_detail)
+        // Inline (im Dashboard-Sheet): Bearbeiten-Aktionen unsichtbar — der Stift
+        // gehört nicht in die Detail-Vorschau. Fullscreen behält alles.
+        if (isInline) {
+            toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
+            toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
+            toolbar.menu.findItem(R.id.action_share)?.isVisible = false
+            toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
+        }
 
         lifecycleScope.launch {
             userDao.getUserProfile().collectLatest { profile ->
@@ -200,6 +208,15 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
                     setIcon(R.drawable.ic_share)
                     setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
                     isVisible = !isShared // Only share own entries
+                }
+
+                // Inline (im Dashboard-Sheet): Bearbeiten-Aktionen ausblenden — der
+                // Stift gehört nicht in die Detail-Vorschau. Fullscreen behält alles.
+                if (parentFragment is FeedFragment) {
+                    toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_share)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
                 }
 
                 // Editorial-Datum: "Sonntag, 12. Mai 2024 · 14:30"
