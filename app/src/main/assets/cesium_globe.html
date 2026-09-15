@@ -290,7 +290,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     // Route 40px) — je nach Zoom, Typ und Detail-Ansicht sprang die Größe.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_SIZE = 112;  // sichtbarer Durchmesser ALLER Vorschau-Marker
+    const MARKER_SIZE = 45;  // sichtbarer Durchmesser ALLER Vorschau-Marker (40% der vorherigen 112px)
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
