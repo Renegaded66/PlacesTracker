@@ -11,20 +11,16 @@
         android:layout_gravity="center"
         android:background="?attr/colorOutlineVariant" />
 
-    <com.google.android.material.button.MaterialButton
+    <ImageButton
         android:id="@+id/btnTransportAction"
-        style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
         android:layout_width="32dp"
         android:layout_height="32dp"
         android:layout_gravity="center"
-        android:insetLeft="0dp"
-        android:insetTop="0dp"
-        android:insetRight="0dp"
-        android:insetBottom="0dp"
-        app:backgroundTint="?attr/colorPrimaryContainer"
-        app:cornerRadius="16dp"
-        app:icon="@drawable/ic_add"
-        app:iconSize="16dp"
-        app:iconTint="?attr/colorOnPrimaryContainer" />
+        android:background="@drawable/bg_transport_circle"
+        android:backgroundTint="?attr/colorPrimaryContainer"
+        android:scaleType="center"
+        android:src="@drawable/ic_add"
+        app:tint="?attr/colorOnPrimaryContainer"
+        android:contentDescription="@string/add" />
 
 </FrameLayout>

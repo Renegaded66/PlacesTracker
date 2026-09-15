@@ -424,9 +424,9 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         try {
                             if (typeof viewer !== 'undefined') {
                                 if (typeof polylineEntities !== 'undefined' && polylineEntities.length > 0) {
-                                    viewer.zoomTo(polylineEntities, new Cesium.HeadingPitchRange(0, -Math.PI/2, 0));
+                                    window.zoomToRoute(polylineEntities);
                                 } else if (typeof detailEntities !== 'undefined' && detailEntities.length > 0) {
-                                    viewer.zoomTo(detailEntities, new Cesium.HeadingPitchRange(0, -Math.PI/2, 0));
+                                    window.zoomToRoute(detailEntities);
                                 }
                             }
                         } catch(e) {}

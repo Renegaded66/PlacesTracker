@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
@@ -111,8 +112,12 @@ class TripStopsAdapter(
             holder.bind()
             return
         }
+        var stopNumber = 0
+        for (i in 0..position) {
+            if (items.getOrNull(i) is TripItem.Stop) stopNumber++
+        }
         when (val item = items[position]) {
-            is TripItem.Stop -> (holder as StopViewHolder).bind(item.stop)
+            is TripItem.Stop -> (holder as StopViewHolder).bind(item.stop, stopNumber)
             is TripItem.MiniStop -> (holder as MiniStopViewHolder).bind(item.location)
             is TripItem.MiniStopExpand -> (holder as ExpandViewHolder).bind(item)
             is TripItem.Transport -> (holder as TransportViewHolder).bind(item)
@@ -122,20 +127,17 @@ class TripStopsAdapter(
     override fun getItemCount(): Int = items.size + if (onAddStopClick != null) 1 else 0
 
     inner class AddButtonViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        private val btnAdd: MaterialButton = view.findViewById(R.id.btnBigAddStop)
-        
+        private val btnAdd: ImageButton = view.findViewById(R.id.btnBigAddStop)
+
         fun bind() {
-            btnAdd.setIconResource(R.drawable.ic_add)
-            // Removed text to keep it as a "dickes plus icon" as requested
-            btnAdd.text = ""
-            btnAdd.setStrokeColorResource(android.R.color.transparent)
+            btnAdd.setImageResource(R.drawable.ic_add)
             (itemView.context.applicationContext as? com.d_drostes_apps.placestracker.PlacesApplication)?.let { app ->
                 scope?.launch(Dispatchers.Main) {
                     val profile = withContext(Dispatchers.IO) { app.userDao.getUserProfile().firstOrNull() }
                     profile?.themeColor?.let { color ->
                         btnAdd.backgroundTintList = android.content.res.ColorStateList.valueOf(color)
-                        btnAdd.setTextColor(if (com.d_drostes_apps.placestracker.utils.ThemeHelper.isDarkColor(color)) android.graphics.Color.WHITE else android.graphics.Color.BLACK)
-                        btnAdd.iconTint = btnAdd.textColors
+                        val fg = if (com.d_drostes_apps.placestracker.utils.ThemeHelper.isDarkColor(color)) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+                        btnAdd.imageTintList = android.content.res.ColorStateList.valueOf(fg)
                     }
                 }
             }
@@ -148,12 +150,14 @@ class TripStopsAdapter(
         private val tvTitle: TextView = view.findViewById(R.id.tvStopTitle)
         private val tvDate: TextView = view.findViewById(R.id.tvStopDate)
         private val tvFlag: TextView = view.findViewById(R.id.tvStopFlag)
+        private val tvStopNumber: TextView = view.findViewById(R.id.tvStopNumber)
         private val draftOverlay: View = view.findViewById(R.id.draftOverlay)
         private val draftBadge: View = view.findViewById(R.id.draftBadge)
         private val btnConfirm: Button = view.findViewById(R.id.btnConfirmStopDraft)
         private val btnRemove: Button = view.findViewById(R.id.btnRemoveStopDraft)
 
-        fun bind(stop: TripStop) {
+        fun bind(stop: TripStop, stopNumber: Int) {
+            tvStopNumber.text = stopNumber.toString()
             tvTitle.text = stop.title
             val sdf = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
             tvDate.text = sdf.format(Date(stop.date))
@@ -221,7 +225,7 @@ class TripStopsAdapter(
     }
 
     inner class TransportViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        private val btnTransport: com.google.android.material.button.MaterialButton = view.findViewById(R.id.btnTransportAction)
+        private val btnTransport: ImageButton = view.findViewById(R.id.btnTransportAction)
 
         fun bind(item: TripItem.Transport) {
             val iconRes = when(item.mode) {
@@ -232,7 +236,7 @@ class TripStopsAdapter(
                 "walk" -> android.R.drawable.ic_menu_compass
                 else -> R.drawable.ic_add
             }
-            btnTransport.setIconResource(iconRes)
+            btnTransport.setImageResource(iconRes)
             btnTransport.setOnClickListener { onTransportClick(item.toStopId, item.mode) }
         }
     }

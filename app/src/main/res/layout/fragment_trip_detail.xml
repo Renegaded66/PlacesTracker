@@ -141,7 +141,7 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
                         android:paddingHorizontal="16dp"
-                        android:paddingBottom="110dp">
+                        android:paddingBottom="260dp">
 
                         <!-- 🌄 Hero: großes Titelbild mit Scrim, Titel + Stats direkt drauf -->
                         <com.google.android.material.card.MaterialCardView

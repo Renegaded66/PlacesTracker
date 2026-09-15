@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="@drawable/bg_feed_app_image">
 
     <!-- 🌍 Globe fullscreen im Hintergrund: Der WebView füllt die ganze Fläche.
          Das Feed-Sheet (ziehbar!) liegt darüber und deckt ihn je nach Zustand mehr
