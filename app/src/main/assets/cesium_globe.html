@@ -290,7 +290,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     // Route 40px) — je nach Zoom, Typ und Detail-Ansicht sprang die Größe.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_SIZE = 45;  // sichtbarer Durchmesser ALLER Vorschau-Marker (40% der vorherigen 112px)
+    const MARKER_SIZE = 40;  // sichtbarer Durchmesser ALLER Vorschau-Marker (90% der vorherigen 45px)
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
@@ -308,24 +308,50 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     markerDataSource.clustering.pixelRange = 6; // cluster only on real overlap (>=3 Marker), damit Pins einzeln tappbar bleiben
     markerDataSource.clustering.minimumClusterSize = 3;
     markerDataSource.clustering.clusterEvent.addEventListener(async function(clusteredEntities, cluster) {
-        const count = clusteredEntities.length; const firstEntity = clusteredEntities[0];
-        cluster.label.show = false;
+        const count = clusteredEntities.length;
+        // Element MIT Bild waehlen: das erste kann ein Diary-Eintrag (Buch-Icon)
+        // oder ein Marker ohne Foto sein -- dann liefert createRoundImage null
+        // und der Cluster bliebe komplett unsichtbar.
+        const firstEntity = clusteredEntities.find(e => e._originalImage) || clusteredEntities[0];
 
-        // Asynchrones Laden des Cluster-Bildes — GLEICHE sichtbare Größe wie
-        // Einzel-Marker: createRoundImage(size) rendert intern size+24px Canvas,
-        // das Billboard muss also ebenfalls size+24 zeigen (1:1, kein Scaling).
-        createRoundImage(firstEntity._originalImage, firstEntity._typeColor, count, firstEntity._borderColor, MARKER_SIZE).then(clusterImageUrl => {
-            if (clusterImageUrl) {
-                cluster.billboard.show = true;
-                cluster.billboard.image = clusterImageUrl;
-                cluster.billboard.width = MARKER_CANVAS; cluster.billboard.height = MARKER_CANVAS;
-                cluster.billboard.verticalOrigin = Cesium.VerticalOrigin.CENTER;
-                cluster.billboard.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
-                // 🌟 FIX: Cluster bleiben beim Rauszoomen immer sichtbar!
-                cluster.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
+        // RENNEN gegen den Declutter-Pass (device-reproduzierter Fehler):
+        // Cesium zerstoert die Cluster-Billboard-Collection bei JEDER Kamera-
+        // Aenderung (removeAll, bei leerer Collection sogar destroy). Wird das
+        // Bild erst danach gesetzt, wirft billboard.setImage intern
+        // ("Cannot read properties of undefined (reading '_textureAtlas')"),
+        // der Cluster bliebe unsichtbar bis ein spaeterer Pass zufaellig
+        // gewinnt -- genau deshalb erschienen Vorschaubilder erst beim
+        // Reinzoomen, und dichtere Gruppen (mehr clusterEvents) frueher.
+        let clusterImageUrl = null;
+        try {
+            clusterImageUrl = await createRoundImage(firstEntity._originalImage, firstEntity._typeColor, count, firstEntity._borderColor, MARKER_SIZE);
+        } catch (e) {
+            clusterImageUrl = null;
+        }
+
+        try {
+            // Cluster zwischenzeitlich verworfen (oder gar kein Bild): als
+            // Zahl-Label zeigen statt unsichtbar zu bleiben.
+            if (!clusterImageUrl || !cluster.billboard || !cluster.billboard._billboardCollection) {
+                if (cluster.label) cluster.label.show = true;
                 viewer.scene.requestRender();
+                return;
             }
-        });
+            cluster.billboard.show = true;
+            cluster.billboard.image = clusterImageUrl;
+            cluster.billboard.width = MARKER_CANVAS; cluster.billboard.height = MARKER_CANVAS;
+            cluster.billboard.verticalOrigin = Cesium.VerticalOrigin.CENTER;
+            cluster.billboard.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
+            cluster.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
+            // Label erst JETZT abschalten -- vorher gesetzt hiesse: faellt das
+            // Bild aus, ist der Cluster weder als Bild noch als Zahl sichtbar.
+            if (cluster.label) cluster.label.show = false;
+            viewer.scene.requestRender();
+        } catch (e) {
+            // Cluster wurde zwischenzeitlich verworfen -> naechster Pass baut
+            // ihn neu auf. Nicht werfen (sonst unhandled rejection im Event).
+            if (cluster.label) cluster.label.show = true;
+        }
     });
 
     let pickerMode = false;
@@ -466,6 +492,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             if (!imageUrl.startsWith("data:")) img.crossOrigin = "anonymous";
 
             img.onload = () => {
+              try {
                 const c = baseSize / 2; const r = size / 2; // sichtbarer Kreis, Rand = vergrößerte Tapp-Fläche
                 ctx.save(); ctx.beginPath(); ctx.arc(c, c, r + 1, 0, Math.PI * 2);
                 ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill(); ctx.restore();
@@ -493,9 +520,22 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                     ctx.fillText(label, bcx, bcy + 1);
                 }
 
-                const resultUrl = canvas.toDataURL("image/webp", 0.6);
+                // Einige aeltere Android-WebView-GPUs koennen kein WebP-Encoding —
+                // dann schlaegt toDataURL fehl und der Marker bliebe nur ein
+                // Farbpunkt. Fallback: PNG (groesser, aber ueberall unterstuetzt).
+                // WICHTIG: try/catch MUSS im onload-Body stehen — ein .catch()
+                // an der Promise faengt Wuerfe im Callback NICHT ab.
+                let resultUrl = null;
+                try {
+                    resultUrl = canvas.toDataURL("image/webp", 0.6);
+                } catch (e) {
+                    resultUrl = canvas.toDataURL("image/png");
+                }
                 roundImageCache.set(cacheKey, resultUrl);
                 resolve(resultUrl);
+              } catch (e) {
+                resolve(null);
+              }
             };
             img.onerror = () => { resolve(null); };
             img.src = imageUrl;
