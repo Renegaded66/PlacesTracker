@@ -283,27 +283,25 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     const markerDataSource = new Cesium.CustomDataSource('markers');
     viewer.dataSources.add(markerDataSource);
 
-    // Einheitliche Markergröße: Erlebnisse (Foto-Billboards), Trip-Stops und
-    // Diary-Icons — alle Vorschaubilder gleich groß.
+    // EINE Größe für ALLE Vorschaubilder (Fix „Größen verstellen sich ständig"):
+    // Erlebnisse, Trip-Stops, Diary-Icons, Cluster UND die Route-Marker der
+    // Trip-Detailansicht nutzen exakt dieselbe sichtbare Kreisgröße. Vorher
+    // gab es drei kontextabhängige Größen (Feed 112px / Cluster 30px /
+    // Route 40px) — je nach Zoom, Typ und Detail-Ansicht sprang die Größe.
     // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
     // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
-    const MARKER_SIZE = 112;  // sichtbarer Durchmesser aller Vorschau-Marker
+    const MARKER_SIZE = 112;  // sichtbarer Durchmesser ALLER Vorschau-Marker
     const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
     // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
     const MARKER_BILLBOARD = MARKER_CANVAS;
     // 🌟 KEINE Distanz-Skalierung (Geräte-Regel aus 3 Fehlversuchen fix10–12:
     // scaleByDistance machte Marker auf dem Gerät willkürlich unsichtbar).
     // Billboard-Pixel sind Screen-space konstant — das ist der gerätestabile
-    // Zustand (fix9). Größen-Probleme bei Trip-Detail werden stattdessen
-    // STRUKTURELL gelöst: setTripPath zeichnet dedizierte Route-Marker in
-    // kompakter Größe (ROUTE_MARKER_SIZE), nicht die großen Feed-Marker.
-    // Cluster: KEIN scaleByDistance (Cluster lösen sich beim Zoomen auf).
-    const CLUSTER_SIZE = 30;
-    const CLUSTER_CANVAS = CLUSTER_SIZE + 24;
-    // Route-Marker (setTripPath): kompakt — die Größe, die beim Zoomen auf
-    // Trips als passend empfunden wurde. Sie sind die Detail-Ansicht einer
-    // Reise, keine Feed-Vorschau, deshalb bewusst kleiner.
-    const ROUTE_MARKER_SIZE = 40;
+    // Zustand (fix9). Gleichbleibende Größen kommen stattdessen STRUKTURELL:
+    // 1) alle Marker nutzen dieselbe MARKER_SIZE, 2) setTripPath versteckt die
+    // Feed-Schicht, solange ein Trip-Detail seine Route zeigt (keine Doppel-
+    // Marker beim Trip-Zoom), 3) kein removeAll+Neu-Aufbau unveränderter
+    // Marker mehr (Bestandsabgleich in setGlobalData).
 
     // enable clustering for dense friend markers
     markerDataSource.clustering.enabled = true;
@@ -313,12 +311,14 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         const count = clusteredEntities.length; const firstEntity = clusteredEntities[0];
         cluster.label.show = false;
 
-        // Asynchrones Laden des Cluster-Bildes
-        createRoundImage(firstEntity._originalImage, firstEntity._typeColor, count, firstEntity._borderColor, CLUSTER_SIZE).then(clusterImageUrl => {
+        // Asynchrones Laden des Cluster-Bildes — GLEICHE sichtbare Größe wie
+        // Einzel-Marker: createRoundImage(size) rendert intern size+24px Canvas,
+        // das Billboard muss also ebenfalls size+24 zeigen (1:1, kein Scaling).
+        createRoundImage(firstEntity._originalImage, firstEntity._typeColor, count, firstEntity._borderColor, MARKER_SIZE).then(clusterImageUrl => {
             if (clusterImageUrl) {
                 cluster.billboard.show = true;
                 cluster.billboard.image = clusterImageUrl;
-                cluster.billboard.width = CLUSTER_CANVAS; cluster.billboard.height = CLUSTER_CANVAS;
+                cluster.billboard.width = MARKER_CANVAS; cluster.billboard.height = MARKER_CANVAS;
                 cluster.billboard.verticalOrigin = Cesium.VerticalOrigin.CENTER;
                 cluster.billboard.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
                 // 🌟 FIX: Cluster bleiben beim Rauszoomen immer sichtbar!
@@ -335,6 +335,15 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     let detailEntities = [];
     let activePopupEntity = null;
     const popupEl = document.getElementById('custom-popup');
+
+    // 🌟 Zustand für gleichbleibende Marker-Größen über alle Ansichten:
+    // globeDataCache  = letzter Dashboard-Datensatz (deterministischer Wiederaufbau,
+    //                   z.B. nach dem Schließen eines Trip-Details)
+    // tripRouteActive = ein Trip-Detail zeigt gerade seine Route; die Feed-Schicht
+    //                   ist dann versteckt (keine gestapelten Doppel-Marker).
+    let globeDataCache = [];
+    let tripRouteActive = false;
+    let feedRebuildSig = null;
 
     const svgPaths = {
         'car': 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.85 7h10.29l1.08 3.11H5.77L6.85 7zM19 17H5v-5h14v5z',
@@ -554,15 +563,12 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                         verticalOrigin: Cesium.VerticalOrigin.CENTER,
                         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                         disableDepthTestDistance: Number.POSITIVE_INFINITY
+                        // 🌟 KEINE Pop-in-Skalierung (scale bleibt 1): Eine
+                        // CallbackProperty-Animation friert im requestRenderMode
+                        // mitten im 0.2-Zustand ein (die Clock tickt nur bei
+                        // Renders) und springt später "zufällig" auf voll —
+                        // genau das „Größen verstellen sich ständig"-Symptom.
                     };
-                    // 🌟 Pop-in-Animation: Marker skaliert beim Laden von 0.2 auf 1 (easeOutCubic)
-                    const appearStart = viewer.clock.currentTime;
-                    entity.billboard.scale = new Cesium.CallbackProperty(() => {
-                        const elapsed = viewer.clock.currentTime.secondsOfDay - appearStart.secondsOfDay;
-                        const t = Math.min(elapsed / 0.45, 1);
-                        const eased = 1 - Math.pow(1 - t, 3);
-                        return 0.2 + 0.8 * eased;
-                    }, false);
                     entity.point = undefined; // Punkt verstecken, sobald das Bild da ist
                     entity._safeImageUrl = finalImageUrl;
                     viewer.scene.requestRender();
@@ -596,61 +602,93 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         } catch(e){}
     };
 
+    // Dashboard-Marker aus einem Datensatz aufbauen. Läuft nur, wenn KEIN
+    // Trip-Detail aktiv ist. Der Signature-Vergleich verhindert identische
+    // Neu-Aufbauten: Vorher rissen onResume/Filter/DB-Updates jedes Mal ALLE
+    // Marker ab und bauten sie neu (Pop-in, Cluster-Sprünge = „Größen
+    // verstellen sich ständig"). Unveränderte Daten = keine Berührung.
+    function rebuildFeedMarkers(items) {
+        markerDataSource.show = true;
+        const sig = JSON.stringify(items);
+        if (sig === feedRebuildSig) { viewer.scene.requestRender(); return; }
+        feedRebuildSig = sig;
+
+        // Alte Reste vollständig ausräumen: Route-Marker/-Linien eines evtl.
+        // gerade geschlossenen Trip-Details, Linien, Feed-Marker, Popup.
+        clearDetails();
+        polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = [];
+        markerDataSource.entities.removeAll();
+        hidePopup();
+
+        let i = 0;
+        function processChunk() {
+            const chunkEnd = Math.min(i + 25, items.length);
+            for (; i < chunkEnd; i++) {
+                const item = items[i];
+                if(item.type === "experience") {
+                    addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#4CAF50", "#ffffff");
+                }
+                else if(item.type === "diary") {
+                    // 🌟 FIX 5: Tagebücher in Lila (#BB86FC)
+                    addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#BB86FC", "#ffffff");
+                }
+                else if(item.type === "trip") {
+                    let coordinates = [];
+                    if (item.stops) {
+                        for (const s of item.stops) {
+                            if(s.lat && s.lon) {
+                                coordinates.push(Cesium.Cartesian3.fromDegrees(s.lon, s.lat));
+                                s.tripName = item.title;
+                                addMarkerToSource(markerDataSource, s, "stop_"+item.id+"_"+s.id, "#FF0000", "#ffffff");
+                            }
+                        }
+                    }
+                    if (coordinates.length > 1) {
+                        // dezente Trip-Route: dünn, halbtransparent, weiß
+                        polylineEntities.push(viewer.entities.add({
+                            polyline: {
+                                positions: coordinates,
+                                width: 1.5,
+                                material: Cesium.Color.WHITE.withAlpha(0.55),
+                                clampToGround: true
+                            }
+                        }));
+                    }
+                }
+            }
+            viewer.scene.requestRender();
+            if (i < items.length) {
+                requestAnimationFrame(processChunk);
+            }
+        }
+        processChunk();
+    }
+
     window.setGlobalData = function(data) {
         try {
             const items = typeof data === 'string' ? JSON.parse(data) : data;
-            markerDataSource.entities.removeAll(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
-
-            let i = 0;
-            function processChunk() {
-                const chunkEnd = Math.min(i + 25, items.length);
-                for (; i < chunkEnd; i++) {
-                    const item = items[i];
-                    if(item.type === "experience") {
-                        addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#4CAF50", "#ffffff");
-                    }
-                    else if(item.type === "diary") {
-                        // 🌟 FIX 5: Tagebücher in Lila (#BB86FC)
-                        addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#BB86FC", "#ffffff");
-                    }
-                    else if(item.type === "trip") {
-                        let coordinates = [];
-                        if (item.stops) {
-                            for (const s of item.stops) {
-                                if(s.lat && s.lon) {
-                                    coordinates.push(Cesium.Cartesian3.fromDegrees(s.lon, s.lat));
-                                    s.tripName = item.title;
-                                    addMarkerToSource(markerDataSource, s, "stop_"+item.id+"_"+s.id, "#FF0000", "#ffffff");
-                                }
-                            }
-                        }
-                        if (coordinates.length > 1) {
-                            // dezente Trip-Route: dünn, halbtransparent, weiß
-                            polylineEntities.push(viewer.entities.add({
-                                polyline: {
-                                    positions: coordinates,
-                                    width: 1.5,
-                                    material: Cesium.Color.WHITE.withAlpha(0.55),
-                                    clampToGround: true
-                                }
-                            }));
-                        }
-                    }
-                }
-                viewer.scene.requestRender();
-                if (i < items.length) {
-                    requestAnimationFrame(processChunk);
-                }
-            }
-            processChunk();
+            globeDataCache = items;
+            if (!tripRouteActive) rebuildFeedMarkers(items);
+            // Trip-Detail aktiv: NUR Cache pflegen. Dessen setTripPath hat die
+            // Feed-Schicht versteckt — ein Rebuild hier würde die Route mit
+            // großen Feed-Markern überlagern (der „Trip-Zoom = riesig"-Bug).
         } catch(e){}
     };
 
     // Original trip path (used by TripDetail)
 window.setTripPath = function(data) {
-        clearDetails(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
         try {
             const items = typeof data === 'string' ? JSON.parse(data) : data;
+            // 🌟 FIX „Trip-Klick = Vorschaubilder riesig": Die Route-Marker der
+            // Trip-Detailansicht sind die EINZIGEN sichtbaren Marker. Vorher
+            // blieben die 112px-Feed-Marker an denselben Stop-Positionen liegen
+            // und überlagerten die Route mehrfach — im Nah-Zoom wirkte das wie
+            // riesige, gestapelte Vorschaubilder. Die Feed-Schicht wird deshalb
+            // versteckt (nicht gelöscht) und von resetGlobeView/setGlobalData
+            // deterministisch wiederhergestellt.
+            tripRouteActive = true;
+            markerDataSource.show = false;
+            clearDetails(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
             let coordinates = []; let prevPos = null;
             for (let i = 0; i < items.length; i++) {
                 const item = items[i]; const pos = Cesium.Cartesian3.fromDegrees(item.lon, item.lat); coordinates.push(pos);
@@ -666,14 +704,13 @@ window.setTripPath = function(data) {
                     const entity = viewer.entities.add({
                         position: pos,
                         point: {
-                            // Kompakter Route-Platzhalter (kein Feed-Marker!):
-                            // Die Route-Marker der Trip-Detailansicht sind bewusst
-                            // kleiner (ROUTE_MARKER_SIZE) — ein 40px-Punkt statt
-                            // des riesigen 112px-Feed-Kreises.
-                            pixelSize: 22,
-                            color: Cesium.Color.RED,
+                            // Platzhalter-Punkt in ENDGRÖSSE (MARKER_SIZE, exakt
+                            // wie die Feed-Platzhalter): Beim Austausch gegen das
+                            // Foto springt die sichtbare Größe nicht mehr.
+                            pixelSize: MARKER_SIZE,
+                            color: Cesium.Color.fromCssColorString(color),
                             outlineColor: Cesium.Color.WHITE,
-                            outlineWidth: 3,
+                            outlineWidth: 2,
                             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                             disableDepthTestDistance: Number.POSITIVE_INFINITY
                         }
@@ -687,20 +724,24 @@ window.setTripPath = function(data) {
 
                     if (item.image && item.image !== "" && item.image !== "null") {
 
-                        createRoundImage(item.image, color, 0, "#ffffff", ROUTE_MARKER_SIZE).then(img => {
+                        // 🌟 GLEICHE Größe wie alle Feed-Marker: createRoundImage
+                        // mit MARKER_SIZE und Billboard MARKER_BILLBOARD (1:1).
+                        // Vorher separate ROUTE_MARKER_SIZE 40px → auf dem Trip-
+                        // Zoom wirkten die Stops je nach Quelle unterschiedlich.
+                        createRoundImage(item.image, color, 0, "#ffffff", MARKER_SIZE).then(img => {
 
                             if (img) {
 
                                 entity.billboard = {
                                     image: img,
-                                    width: ROUTE_MARKER_SIZE + 24,
-                                    height: ROUTE_MARKER_SIZE + 24,
+                                    width: MARKER_BILLBOARD,
+                                    height: MARKER_BILLBOARD,
                                     verticalOrigin: Cesium.VerticalOrigin.CENTER,
                                     heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                                     disableDepthTestDistance: Number.POSITIVE_INFINITY
-                                    // KEIN scaleByDistance (Geräte-Regel) —
-                                    // die kompakte Größe kommt aus der Canvas,
-                                    // nicht aus einer Distanz-Skalierung.
+                                    // KEIN scaleByDistance (Geräte-Regel) — die
+                                    // Größe kommt aus der Canvas, nicht aus
+                                    // einer Distanz-Skalierung.
                                 };
 
                                 entity.point = undefined;
@@ -864,7 +905,20 @@ window.setFriendData = function(points, routes) {
         viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(minLon - lonPadding, minLat - latPadding, maxLon + lonPadding, maxLat + latPadding), duration: 1.2 });
     };
 
-    window.resetGlobeView = function() { viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(10, 50, 14000000), duration: 1.5 }); };
+    window.resetGlobeView = function() {
+        // 🌟 Trip-Detail beendet → Route-Marker/-Linien entfernen und die Feed-
+        // Marker deterministisch aus dem Cache wiederherstellen. Egal in welcher
+        // Reihenfolge Kotlin resetGlobeView/setGlobalData feuert: die Feed-Schicht
+        // wird hier IMMER wieder sichtbar (show=true in rebuildFeedMarkers) —
+        // kein Zustand, in dem versteckte Marker oder Route-Reste hängen bleiben.
+        if (tripRouteActive) {
+            tripRouteActive = false;
+            polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = [];
+        }
+        clearDetails();
+        rebuildFeedMarkers(globeDataCache);
+        viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(10, 50, 14000000), duration: 1.5 });
+    };
 
     window.startIntroSpin = function() {
         if (!window.Android || !window.Android.checkAndMarkSpun) return;
