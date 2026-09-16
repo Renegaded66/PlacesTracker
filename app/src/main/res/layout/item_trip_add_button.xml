@@ -6,20 +6,15 @@
     android:gravity="center"
     android:paddingVertical="16dp">
 
-    <com.google.android.material.button.MaterialButton
+    <ImageButton
         android:id="@+id/btnBigAddStop"
-        style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="64dp"
         android:layout_height="64dp"
-        app:icon="@drawable/ic_add"
-        app:iconSize="32dp"
-        app:iconPadding="0dp"
-        app:cornerRadius="32dp"
-        android:insetTop="0dp"
-        android:insetBottom="0dp"
-        android:insetLeft="0dp"
-        android:insetRight="0dp"
-        app:backgroundTint="?attr/colorPrimary"
-        app:iconTint="?attr/colorOnPrimary" />
+        android:background="@drawable/bg_transport_circle"
+        android:backgroundTint="?attr/colorPrimary"
+        android:scaleType="center"
+        android:src="@drawable/ic_add"
+        app:tint="?attr/colorOnPrimary"
+        android:contentDescription="@string/add" />
 
 </LinearLayout>

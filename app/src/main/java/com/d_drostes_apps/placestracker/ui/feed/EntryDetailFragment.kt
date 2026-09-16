@@ -2,36 +2,29 @@ package com.d_drostes_apps.placestracker.ui.feed
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.location.Geocoder
 import android.os.Bundle
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
-import android.webkit.JavascriptInterface
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
-import androidx.coordinatorlayout.widget.CoordinatorLayout
-import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.d_drostes_apps.placestracker.PlacesApplication
 import com.d_drostes_apps.placestracker.R
 import com.d_drostes_apps.placestracker.data.Entry
-import com.d_drostes_apps.placestracker.utils.GlobeUtils
 import com.d_drostes_apps.placestracker.utils.SharingManager
 import com.d_drostes_apps.placestracker.utils.ThemeHelper
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -43,11 +36,10 @@ import java.util.*
 class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
 
     private var entry: Entry? = null
-    private lateinit var mapboxWebView: WebView
-    private lateinit var llFlags: LinearLayout
-    private lateinit var cvCountryName: MaterialCardView
-    private lateinit var tvCountryNamePopup: TextView
-    private var isMapFullscreen = false
+
+    companion object {
+        private const val HERO_HEIGHT_DP = 400f
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -60,68 +52,133 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
         val userDao = app.userDao
 
         val toolbar = view.findViewById<MaterialToolbar>(R.id.toolbar)
+        val appBar = view.findViewById<AppBarLayout>(R.id.appBar)
         val tvTitle = view.findViewById<TextView>(R.id.tvDetailTitle)
         val tvDate = view.findViewById<TextView>(R.id.tvDetailDate)
         val tvNotes = view.findViewById<TextView>(R.id.tvDetailNotes)
         val cvNotes = view.findViewById<MaterialCardView>(R.id.cvDetailNotes)
-        val rvMedia = view.findViewById<RecyclerView>(R.id.rvDetailMedia)
-        val btnFullscreen = view.findViewById<ImageButton>(R.id.btnFullscreenMap)
-        val cardMap = view.findViewById<MaterialCardView>(R.id.cardDetailMap)
-        val appBar = view.findViewById<AppBarLayout>(R.id.appBar)
-        
-        llFlags = view.findViewById(R.id.llDetailFlags)
-        cvCountryName = view.findViewById(R.id.cvCountryName)
-        tvCountryNamePopup = view.findViewById(R.id.tvCountryNamePopup)
-        
-        mapboxWebView = view.findViewById(R.id.detailCesiumWebView)
-        
+        val tvFlag = view.findViewById<TextView>(R.id.tvFlag)
+        val tvCountryName = view.findViewById<TextView>(R.id.tvCountryName)
+        val heroPager = view.findViewById<androidx.viewpager2.widget.ViewPager2>(R.id.heroMediaPager)
+        val heroDots = view.findViewById<LinearLayout>(R.id.heroDotsIndicator)
+        val tvMediaCounter = view.findViewById<TextView>(R.id.tvMediaCounter)
+        val cvGlobeHint = view.findViewById<MaterialCardView>(R.id.cvGlobeHint)
+
+        // Info-Icons themefarben tinten (XML-Attr imageTintList ist hier nicht linkbar)
+        val onSurfaceVariant = MaterialColors.getColor(view, com.google.android.material.R.attr.colorOnSurfaceVariant)
+        view.findViewById<android.widget.ImageView>(R.id.ivCalendarIcon)?.setColorFilter(onSurfaceVariant)
+        view.findViewById<android.widget.ImageView>(R.id.ivGlobeHintIcon)?.setColorFilter(onSurfaceVariant)
+
+        // Keine eigene Karte mehr: Der Globe oben im Dashboard zeigt den Ort
+        // (zoomGlobeTo wird nach dem Laden des Entries aufgerufen)
         val isInline = parentFragment is FeedFragment
         if (isInline) {
-            cardMap.visibility = View.GONE
-            view.findViewById<View>(R.id.drag_handle)?.visibility = View.GONE
+            // Karte bleibt sichtbar: Der Feed-Globe wird für Details wiederverwendet statt eines
+            // zweiten WebGL-Kontexts. Drag-Handle bleibt sichtbar: signalisiert Ziehbarkeit.
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
             toolbar.setNavigationOnClickListener {
-                (parentFragment as? FeedFragment)?.handleBack()
+                // Inline immer direkt zum Dashboard (kein innerer BackStack-Pop,
+                // der das Sheet nur auf eine andere Detail-Ebene schiebt).
+                (parentFragment as? FeedFragment)?.closeDetail()
             }
-            // Increase top padding to account for missing appBar space if needed
-            view.findViewById<View>(R.id.llDetailContent)?.setPadding(
-                (16 * resources.displayMetrics.density).toInt(),
-                0,
-                (16 * resources.displayMetrics.density).toInt(),
-                (100 * resources.displayMetrics.density).toInt()
-            )
+            // Bottom-Puffer inline: Space fuer Globe-Hint + Scrollkomfort
+            view.findViewById<View>(R.id.llDetailContent)?.setPadding(0, 0, 0, (110 * resources.displayMetrics.density).toInt())
+            // Globe-Hint einblenden: laedt ein, das Sheet nach unten zu ziehen
+            cvGlobeHint.visibility = View.VISIBLE
         } else {
-            mapboxWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            setupMapboxWebView()
-            toolbar.setNavigationOnClickListener { findNavController().navigateUp() }
+            toolbar.setNavigationOnClickListener {
+                com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
+            }
+
+            // System-Zurück konsistent zum Pfeil: Vollbild-Detail → direkt zum Dashboard.
+            // Gate: nur solange dieses Fragment die aktuelle Nav-Destination ist — ein
+            // darüberliegender Editor/Dialog (z.B. NewEntry über action_entryDetailFragment_to_newEntryFragment)
+            // poppt weiter normal mit der System-Zurück-Geste.
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val nav = findNavController()
+                    if (nav.currentDestination?.id == R.id.entryDetailFragment) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    } else {
+                        // Darüberliegende Destination (Editor/Dialog) normal poppen lassen;
+                        // danach wieder aktivieren, damit der nächste Back auf dem Detail
+                        // erneut zum Dashboard führt.
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            })
         }
 
-        // Animation für den Content beim Laden
+        // Schwebende Toolbar via DetailChrome: Hero laeuft dahinter durch, Scrim blendet ein
+        com.d_drostes_apps.placestracker.utils.DetailChrome.attach(view)
+        com.d_drostes_apps.placestracker.utils.DetailChrome.tint(toolbar, dark = false)
+
+        // Globe-Hint: sanfter Puls + Tap zieht das Sheet nach unten (Globe voll sichtbar)
+        if (isInline) {
+            cvGlobeHint.alpha = 0f
+            cvGlobeHint.scaleX = 0.9f
+            cvGlobeHint.scaleY = 0.9f
+            val pulse = android.view.animation.AccelerateDecelerateInterpolator()
+            cvGlobeHint.animate()
+                .scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(400L)
+                .setStartDelay(700L)
+                .setInterpolator(pulse)
+                .withEndAction {
+                    cvGlobeHint.animate()
+                        .scaleX(1.05f).scaleY(1.05f)
+                        .setDuration(600L).setStartDelay(900L)
+                        .setInterpolator(pulse)
+                        .withEndAction {
+                            cvGlobeHint.animate()
+                                .scaleX(1f).scaleY(1f)
+                                .setDuration(600L)
+                                .setInterpolator(pulse)
+                                .start()
+                        }
+                        .start()
+                }
+                .start()
+            cvGlobeHint.setOnClickListener {
+                // Detail-Sheet nach unten ziehen: Globe kommt voll zum Vorschein.
+                // Das Sheet ist das PARENT des Detail-Fragments (BottomSheetBehavior auf dem
+                // FragmentContainerView in fragment_feed.xml) — nicht Teil dieses Layouts.
+                val sheet = view.parent as? View
+                if (sheet != null) {
+                    try {
+                        val behavior = BottomSheetBehavior.from(sheet)
+                        behavior.state = BottomSheetBehavior.STATE_COLLAPSED
+                    } catch (_: Exception) {
+                        // Fullscreen-Modus: kein Sheet vorhanden
+                    }
+                }
+            }
+        }
+
+        // Content-Fade-In beim Laden (sanft)
         view.findViewById<View>(R.id.llDetailContent)?.apply {
             alpha = 0f
-            translationY = 50f
-            animate().alpha(1f).translationY(0f).setDuration(500).setStartDelay(100).start()
-        }
-
-        // Fix scrolling for WebView inside NestedScrollView
-        mapboxWebView.setOnTouchListener { v, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> v.parent.requestDisallowInterceptTouchEvent(true)
-                MotionEvent.ACTION_UP -> v.parent.requestDisallowInterceptTouchEvent(false)
-            }
-            false
+            translationY = 24f
+            animate().alpha(1f).translationY(0f).setDuration(450).setStartDelay(100)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
         }
 
         view.findViewById<View>(R.id.detailRootLayout).setOnClickListener {
-            cvCountryName.visibility = View.GONE
-        }
-
-        btnFullscreen.setOnClickListener {
-            toggleFullscreen(cardMap, appBar, btnFullscreen)
+            // Kein Country-Popup mehr im Redesign (Land steht direkt in der Ortszeile)
         }
 
         toolbar.inflateMenu(R.menu.menu_entry_detail)
-        
+        // Inline (im Dashboard-Sheet): Bearbeiten-Aktionen unsichtbar — der Stift
+        // gehört nicht in die Detail-Vorschau. Fullscreen behält alles.
+        if (isInline) {
+            toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
+            toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
+            toolbar.menu.findItem(R.id.action_share)?.isVisible = false
+            toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
+        }
+
         lifecycleScope.launch {
             userDao.getUserProfile().collectLatest { profile ->
                 profile?.themeColor?.let { color ->
@@ -135,19 +192,19 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
             dbEntry?.let { e ->
                 entry = e
                 tvTitle.text = e.title
-                
+
                 if (!e.notes.isNullOrBlank()) {
                     tvNotes.text = e.notes
                     cvNotes.visibility = View.VISIBLE
                 } else {
                     cvNotes.visibility = View.GONE
                 }
-                
+
                 // Hide edit if it's a shared entry, show add button instead
                 val isShared = e.friendId != null
                 toolbar.menu.findItem(R.id.action_edit)?.isVisible = !isShared
                 toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
-                
+
                 // Add share button to menu
                 toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
                     setIcon(R.drawable.ic_share)
@@ -155,21 +212,61 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
                     isVisible = !isShared // Only share own entries
                 }
 
-                val sdf = SimpleDateFormat("dd.MM.yyyy - HH:mm", Locale.getDefault())
-                tvDate.text = sdf.format(Date(e.date))
+                // Inline (im Dashboard-Sheet): Bearbeiten-Aktionen ausblenden — der
+                // Stift gehört nicht in die Detail-Vorschau. Fullscreen behält alles.
+                if (parentFragment is FeedFragment) {
+                    toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_share)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
+                }
 
-                rvMedia.layoutManager = GridLayoutManager(requireContext(), 3)
-                rvMedia.adapter = DetailMediaAdapter(e.media) { path, transitionView ->
-                    val dialog = MediaDialogFragment().apply {
-                        arguments = Bundle().apply {
-                            putStringArrayList("mediaPaths", ArrayList(e.media))
-                            putInt("initialPosition", e.media.indexOf(path))
+                // Editorial-Datum: "Sonntag, 12. Mai 2024 · 14:30"
+                val dateOnly = SimpleDateFormat("EEEE, d. MMMM yyyy", Locale.getDefault())
+                val timeOnly = SimpleDateFormat("HH:mm", Locale.getDefault())
+                val dateObj = Date(e.date)
+                tvDate.text = dateOnly.format(dateObj) + "  ·  " + timeOnly.format(dateObj)
+
+                // Hero-Galerie: fancy Bildershow mit morphenden Dots + Zaehler (einzige Medien-Ansicht)
+                if (e.media.isNotEmpty()) {
+                    heroPager.visibility = View.VISIBLE
+                    heroPager.adapter = HeroMediaAdapter(e.media) { path ->
+                        val dialog = MediaDialogFragment().apply {
+                            arguments = Bundle().apply {
+                                putStringArrayList("mediaPaths", ArrayList(e.media))
+                                putInt("initialPosition", e.media.indexOf(path))
+                            }
+                        }
+                        dialog.show(parentFragmentManager, "MediaFullscreen")
+                    }
+                    setupPillDots(heroDots, e.media.size, heroPager, tvMediaCounter)
+                    tvMediaCounter.visibility = View.VISIBLE
+                } else {
+                    // Leer-Zustand: freundliche Einladung statt unsichtbarem Loch
+                    heroPager.visibility = View.GONE
+                    tvMediaCounter.visibility = View.GONE
+                    val heroCard = view.findViewById<MaterialCardView>(R.id.cvHeroMedia)
+                    val heroFrame = heroCard.getChildAt(0) as? android.widget.FrameLayout
+                    if (heroFrame != null && heroFrame.findViewById<View>(R.id.emptyHero) == null) {
+                        layoutInflater.inflate(R.layout.view_empty_hero, heroFrame, true)
+                    }
+                }
+
+                // Karte in beiden Modi mit Position versorgen (inline + fullscreen)
+                updateGlobePosition()
+                if (isInline) {
+                    // Inline zusätzlich: Feed-Globe auf den Ort zoomen
+                    e.location?.split(",")?.let { coords ->
+                        if (coords.size == 2) {
+                            val lat = coords[0].trim().toDoubleOrNull()
+                            val lon = coords[1].trim().toDoubleOrNull()
+                            if (lat != null && lon != null) {
+                                (parentFragment as? FeedFragment)?.zoomGlobeTo(lat, lon)
+                            }
                         }
                     }
-                    dialog.show(parentFragmentManager, "MediaFullscreen")
                 }
-                if (!isInline) updateGlobePosition()
-                loadCountryFlag(e.location)
+                loadCountryFlag(e.location, tvFlag, tvCountryName)
 
                 // Weather display
                 val ivWeatherIcon = view.findViewById<android.widget.ImageView>(R.id.ivWeatherIcon)
@@ -236,109 +333,93 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
         }
     }
 
-    private fun showAddSharedConfirmation() {
-        val currentEntry = entry ?: return
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.add_to_my_feed)
-            .setMessage(R.string.add_to_my_feed_confirm_entry)
-            .setPositiveButton(R.string.save) { _, _ ->
-                lifecycleScope.launch {
-                    val app = (requireActivity().application as PlacesApplication)
-                    val newEntry = currentEntry.copy(id = 0, friendId = null)
-                    app.database.entryDao().insert(newEntry)
-                    Toast.makeText(requireContext(), R.string.added_to_my_feed_success, Toast.LENGTH_SHORT).show()
-                    findNavController().navigateUp()
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun handleShare() {
-        val currentEntry = entry ?: return
-        val app = (requireActivity().application as PlacesApplication)
-        lifecycleScope.launch {
-            val profile = app.userDao.getUserProfile().first()
-            if (profile != null) {
-                val sharingManager = SharingManager(requireContext(), app.database)
-                sharingManager.shareEntry(currentEntry, profile)
-            } else {
-                Toast.makeText(requireContext(), "Bitte erstelle zuerst ein Profil", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun toggleFullscreen(cardMap: MaterialCardView, appBar: AppBarLayout, btn: ImageButton) {
-        isMapFullscreen = !isMapFullscreen
-        val nestedScrollView = view?.findViewById<NestedScrollView>(R.id.nestedScrollView)
-        val linearLayout = cardMap.parent as LinearLayout
-
-        if (isMapFullscreen) {
-            appBar.visibility = View.GONE
-            for (i in 0 until linearLayout.childCount) {
-                val child = linearLayout.getChildAt(i)
-                if (child != cardMap) child.visibility = View.GONE
-            }
-            linearLayout.setPadding(0, 0, 0, 0)
-            
-            nestedScrollView?.isFillViewport = true
-            val nvParams = nestedScrollView?.layoutParams as? CoordinatorLayout.LayoutParams
-            nvParams?.height = ViewGroup.LayoutParams.MATCH_PARENT
-            nvParams?.behavior = null 
-            nestedScrollView?.layoutParams = nvParams
-            
-            val llParams = linearLayout.layoutParams
-            llParams.height = ViewGroup.LayoutParams.MATCH_PARENT
-            linearLayout.layoutParams = llParams
-            
-            val params = cardMap.layoutParams as LinearLayout.LayoutParams
-            params.height = ViewGroup.LayoutParams.MATCH_PARENT
-            params.setMargins(12, 12, 12, 12)
-            cardMap.layoutParams = params
-            btn.setImageResource(R.drawable.ic_fullscreen_exit)
+    /** Toolbar-Tint: Weiss ueber dem Hero, themenfarben nach dem Fade-in. */
+    private fun applyToolbarTint(toolbar: MaterialToolbar, dark: Boolean) {
+        val navIcon = toolbar.navigationIcon ?: return
+        if (dark) {
+            navIcon.mutate().setTint(MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface))
         } else {
-            appBar.visibility = View.VISIBLE
-            for (i in 0 until linearLayout.childCount) {
-                linearLayout.getChildAt(i).visibility = View.VISIBLE
+            navIcon.mutate().setTint(Color.WHITE)
+        }
+        val onSurface = MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
+        for (i in 0 until toolbar.menu.size()) {
+            toolbar.menu.getItem(i).icon?.mutate()?.let { icon ->
+                if (dark) icon.setTint(onSurface) else icon.setTint(Color.WHITE)
             }
-            view?.findViewById<View>(R.id.cvCountryName)?.visibility = View.GONE
-            
-            val padding = (16 * resources.displayMetrics.density).toInt()
-            linearLayout.setPadding(padding, 0, padding, padding)
-            
-            nestedScrollView?.isFillViewport = false
-            val nvParams = nestedScrollView?.layoutParams as? CoordinatorLayout.LayoutParams
-            nvParams?.height = ViewGroup.LayoutParams.MATCH_PARENT
-            nvParams?.behavior = AppBarLayout.ScrollingViewBehavior()
-            nestedScrollView?.layoutParams = nvParams
-            
-            val llParams = linearLayout.layoutParams
-            llParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-            linearLayout.layoutParams = llParams
-            
-            val params = cardMap.layoutParams as LinearLayout.LayoutParams
-            params.height = (250 * resources.displayMetrics.density).toInt()
-            params.setMargins(0, (16 * resources.displayMetrics.density).toInt(), 0, 0)
-            cardMap.layoutParams = params
-            btn.setImageResource(R.drawable.ic_fullscreen)
         }
     }
 
-    private fun loadCountryFlag(location: String?) {
+    /**
+     * Instagram-Stil Dots: aktiver Dot ist eine weisse Pille, inaktive Punkte sind
+     * halbtransparent. Morph-Animation (Breite + Alpha) beim Seitenwechsel.
+     */
+    private fun setupPillDots(
+        heroDots: LinearLayout,
+        count: Int,
+        heroPager: androidx.viewpager2.widget.ViewPager2,
+        tvMediaCounter: TextView
+    ) {
+        heroDots.removeAllViews()
+        val density = resources.displayMetrics.density
+        val dotSize = (7 * density).toInt()
+        val pillWidth = (22 * density).toInt()
+        val dotMargin = (3 * density).toInt()
+
+        fun styleDot(dot: View, active: Boolean, animate: Boolean) {
+            val targetWidth = if (active) pillWidth else dotSize
+            val lp = dot.layoutParams as LinearLayout.LayoutParams
+            dot.background = GradientDrawable().apply {
+                cornerRadius = 99f * density
+                setColor(if (active) Color.WHITE else Color.parseColor("#80FFFFFF"))
+            }
+            if (animate && lp.width != targetWidth) {
+                val from = lp.width
+                dot.animate().alpha(if (active) 1f else 0.4f).setDuration(200).start()
+                android.animation.ValueAnimator.ofInt(from, targetWidth).apply {
+                    duration = 220
+                    addUpdateListener { animator ->
+                        lp.width = animator.animatedValue as Int
+                        dot.layoutParams = lp
+                    }
+                    start()
+                }
+            } else {
+                lp.width = targetWidth
+                dot.alpha = if (active) 1f else 0.4f
+                dot.layoutParams = lp
+            }
+        }
+
+        // Dots anlegen: aktiver Dot startet als Pille, inaktive als Kreis
+        for (i in 0 until count) {
+            val dot = View(requireContext())
+            val lp = LinearLayout.LayoutParams(if (i == 0) pillWidth else dotSize, dotSize)
+            lp.setMargins(dotMargin, 0, dotMargin, 0)
+            dot.layoutParams = lp
+            heroDots.addView(dot)
+        }
+        for (i in 0 until count) {
+            styleDot(heroDots.getChildAt(i), i == 0, animate = false)
+        }
+
+        heroPager.registerOnPageChangeCallback(object : androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                for (i in 0 until heroDots.childCount) {
+                    styleDot(heroDots.getChildAt(i), i == position, animate = true)
+                }
+                tvMediaCounter.text = "${position + 1}/$count"
+            }
+        })
+        tvMediaCounter.text = "1/$count"
+    }
+
+    private fun loadCountryFlag(location: String?, tvFlag: TextView, tvCountryName: TextView) {
         if (location.isNullOrBlank()) return
         lifecycleScope.launch {
             val info = getCountryInfo(requireContext(), location)
             info?.let { (code, name) ->
-                val flagView = TextView(requireContext()).apply {
-                    text = getFlagEmoji(code)
-                    textSize = 24f
-                    setOnClickListener {
-                        tvCountryNamePopup.text = name
-                        cvCountryName.visibility = View.VISIBLE
-                    }
-                }
-                llFlags.removeAllViews()
-                llFlags.addView(flagView)
+                tvFlag.text = getFlagEmoji(code)
+                tvCountryName.text = name.uppercase(Locale.getDefault())
             }
         }
     }
@@ -362,47 +443,47 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
         return String(Character.toChars(firstLetter)) + String(Character.toChars(secondLetter))
     }
 
-    private fun setupMapboxWebView() {
-        mapboxWebView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = true
-            @Suppress("DEPRECATION")
-            allowFileAccessFromFileURLs = true
-            @Suppress("DEPRECATION")
-            allowUniversalAccessFromFileURLs = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-        }
-        
-        class JsInterface {
-            @JavascriptInterface
-            fun checkAndMarkSpun(): Boolean = GlobeUtils.checkAndMarkSpun()
-        }
-        mapboxWebView.addJavascriptInterface(JsInterface(), "Android")
-        
-        mapboxWebView.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                updateGlobePosition()
+    private fun handleShare() {
+        val currentEntry = entry ?: return
+        val app = (requireActivity().application as PlacesApplication)
+        lifecycleScope.launch {
+            val profile = app.userDao.getUserProfile().first()
+            if (profile != null) {
+                val sharingManager = SharingManager(requireContext(), app.database)
+                sharingManager.shareEntry(currentEntry, profile)
+            } else {
+                Toast.makeText(requireContext(), "Bitte erstelle zuerst ein Profil", Toast.LENGTH_SHORT).show()
             }
         }
-        val html = try {
-            requireContext().assets.open("cesium_globe.html").bufferedReader().use { it.readText() }
-        } catch (e: Exception) { "" }
-        mapboxWebView.loadDataWithBaseURL("https://localhost/", html, "text/html", "UTF-8", null)
     }
 
+    private fun showAddSharedConfirmation() {
+        val currentEntry = entry ?: return
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.add_to_my_feed)
+            .setMessage(R.string.add_to_my_feed_confirm_entry)
+            .setPositiveButton(R.string.save) { _, _ ->
+                lifecycleScope.launch {
+                    val app = (requireActivity().application as PlacesApplication)
+                    val newEntry = currentEntry.copy(id = 0, friendId = null)
+                    app.database.entryDao().insert(newEntry)
+                    Toast.makeText(requireContext(), R.string.added_to_my_feed_success, Toast.LENGTH_SHORT).show()
+                    com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Ort auf dem FEED-Globe anzeigen (der Globe oben im Dashboard ist die Karte). */
     private fun updateGlobePosition() {
         lifecycleScope.launch {
             val currentEntry = entry ?: return@launch
             val coords = currentEntry.location?.split(",") ?: return@launch
             if (coords.size == 2) {
-                val lat = coords[0].toDouble()
-                val lon = coords[1].toDouble()
-                val imgPath = currentEntry.coverImage ?: currentEntry.media.firstOrNull()
-                val base64 = withContext(Dispatchers.Default) {
-                    GlobeUtils.getBase64Thumbnail(imgPath)
-                }
-                mapboxWebView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}');", null)
+                val lat = coords[0].trim().toDoubleOrNull() ?: return@launch
+                val lon = coords[1].trim().toDoubleOrNull() ?: return@launch
+                (parentFragment as? FeedFragment)?.zoomGlobeTo(lat, lon)
             }
         }
     }
@@ -410,15 +491,15 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
     private fun showDeleteConfirmation(entry: Entry?, repository: com.d_drostes_apps.placestracker.data.EntryRepository) {
         entry?.let { e ->
             AlertDialog.Builder(requireContext())
-                .setTitle(R.string.delete_entry)
-                .setMessage(R.string.delete_confirm)
-                .setPositiveButton(R.string.save) { _, _ ->
+                .setTitle(R.string.entry_delete_confirm_title)
+                .setMessage(R.string.entry_delete_confirm_msg)
+                .setPositiveButton(R.string.delete) { _, _ ->
                     lifecycleScope.launch {
                         repository.delete(e)
                         if (parentFragment is FeedFragment) {
                             (parentFragment as FeedFragment).handleBack()
                         } else {
-                            findNavController().navigateUp()
+                            com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
                         }
                     }
                 }

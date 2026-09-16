@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
@@ -49,6 +50,7 @@ import com.d_drostes_apps.placestracker.ui.feed.MediaDialogFragment
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -77,6 +79,13 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     private lateinit var rvStops: RecyclerView
     private lateinit var tvTripNotes: TextView
     private lateinit var cvTripNotes: MaterialCardView
+    private lateinit var llDateRange: LinearLayout
+    private lateinit var tvDateRange: TextView
+    private lateinit var ivCalendarIcon: android.widget.ImageView
+    private lateinit var llRouteHeader: View
+    private lateinit var tvRouteCount: TextView
+    private lateinit var cvGlobeHint: MaterialCardView
+    private lateinit var ivGlobeHintIcon: android.widget.ImageView
 
     private lateinit var cvDayIndicator: MaterialCardView
     private lateinit var tvDayNumber: TextView
@@ -103,7 +112,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             startUserLocationUpdates()
         } else {
             context?.let {
-                Toast.makeText(it, "Location permission required", Toast.LENGTH_SHORT).show()
+                Toast.makeText(it, getString(R.string.err_location_permission), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -125,6 +134,13 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
         tvTripNotes = view.findViewById(R.id.tvTripDetailNotes)
         cvTripNotes = view.findViewById(R.id.cvTripNotes)
         rvStops = view.findViewById(R.id.rvTripDetailStops)
+        llDateRange = view.findViewById(R.id.llTripDateRange)
+        tvDateRange = view.findViewById(R.id.tvTripDateRange)
+        ivCalendarIcon = view.findViewById(R.id.ivCalendarIcon)
+        llRouteHeader = view.findViewById(R.id.llRouteHeader)
+        tvRouteCount = view.findViewById(R.id.tvRouteCount)
+        cvGlobeHint = view.findViewById(R.id.cvGlobeHint)
+        ivGlobeHintIcon = view.findViewById(R.id.ivGlobeHintIcon)
 
         val chipGroupPeople = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupTripPeopleDetail)
         val ratingBar = view.findViewById<android.widget.RatingBar>(R.id.ratingTripDetail)
@@ -146,27 +162,100 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
         if (isInline) {
             view.findViewById<View>(R.id.mapContainer)?.visibility = View.GONE
-            view.findViewById<View>(R.id.dragHandle)?.visibility = View.GONE
 
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
             toolbar.setNavigationOnClickListener {
-                (parentFragment as? FeedFragment)?.handleBack()
+                // Inline immer direkt zum Dashboard (kein innerer BackStack-Pop).
+                (parentFragment as? FeedFragment)?.closeDetail()
             }
 
+            // Inline läuft TripDetail IM äußeren Detail-BottomSheet des Dashboards
+            // (FeedFragment.detailSheetBehavior — ziehbar: runter = Globe, hoch = fullscreen).
+            // Das innere bottomSheetTrip-Sheet darf NICHT selbst ein Behavior haben: Es würde
+            // alle Drags abfangen, das äußere Sheet nie erreichen und den Globus verdecken.
             try {
                 val behavior = BottomSheetBehavior.from(bottomSheet)
                 behavior.isDraggable = false
                 behavior.state = BottomSheetBehavior.STATE_EXPANDED
             } catch (e: Exception) {}
-
+            // Inneres Behavior neutralisieren: EXPANDED + Höhe fixiert, kein Nested-Slave
+            (bottomSheet?.layoutParams as? androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams)
+                ?.behavior = null
             bottomSheet?.elevation = 0f
-            nestedScroll.setPadding(0, 0, 0, (100 * resources.displayMetrics.density).toInt())
+            // Elevation-Schatten der CardView an der Oberkante aus: der Schatten
+            // zeichnete einen schmalen dunklen Balken zwischen Globus und Trip-
+            // Detail (cardElevation bleibt sonst trotz view.elevation=0 aktiv).
+            (bottomSheet as? androidx.cardview.widget.CardView)?.cardElevation = 0f
+
+            // 🌍 Globe-Hinweis einblenden (Design-Sprache der Erlebnis-Detailansicht):
+            // lädt ein, das äußere Dashboard-Sheet nach unten zu ziehen und den Globus freizugeben.
+            cvGlobeHint.visibility = View.VISIBLE
+            cvGlobeHint.alpha = 0f
+            cvGlobeHint.scaleX = 0.9f
+            cvGlobeHint.scaleY = 0.9f
+            val pulse = android.view.animation.AccelerateDecelerateInterpolator()
+            cvGlobeHint.animate()
+                .scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(400L)
+                .setStartDelay(700L)
+                .setInterpolator(pulse)
+                .withEndAction {
+                    cvGlobeHint.animate()
+                        .scaleX(1.05f).scaleY(1.05f)
+                        .setDuration(600L).setStartDelay(900L)
+                        .setInterpolator(pulse)
+                        .withEndAction {
+                            cvGlobeHint.animate()
+                                .scaleX(1f).scaleY(1f)
+                                .setDuration(600L)
+                                .setInterpolator(pulse)
+                                .start()
+                        }
+                        .start()
+                }
+                .start()
+            cvGlobeHint.setOnClickListener {
+                // Äußeres Sheet (detailFragmentContainer im Feed) nach unten ziehen:
+                // der Globus kommt voll zum Vorschein.
+                val sheet = view.parent as? View
+                if (sheet != null) {
+                    try {
+                        val behavior = BottomSheetBehavior.from(sheet)
+                        behavior.state = BottomSheetBehavior.STATE_COLLAPSED
+                    } catch (_: Exception) {
+                        // Fullscreen-Modus: kein Sheet vorhanden
+                    }
+                }
+            }
         } else {
             mapboxWebView?.setLayerType(View.LAYER_TYPE_HARDWARE, null)
             if (mapboxWebView != null) setupCesiumWebView()
 
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
-            toolbar.setNavigationOnClickListener { findNavController().navigateUp() }
+            toolbar.setNavigationOnClickListener {
+                com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
+            }
+
+            // System-Zurück konsistent zum Pfeil: Vollbild-Trip-Detail → direkt zum Dashboard.
+            // Gate: nur solange dieses Fragment die aktuelle Nav-Destination ist — das
+            // Stop-Detail-Dialog-Fragment (action_tripDetailFragment_to_tripStopDetailFragment)
+            // und der Trip-Editor (action_tripDetailFragment_to_newTripFragment) darüber
+            // poppen weiter normal (zurück zum Trip-Detail bzw. Editor-Stack).
+            requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val nav = findNavController()
+                    if (nav.currentDestination?.id == R.id.tripDetailFragment) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    } else {
+                        // Darüberliegende Destination (Stop-Dialog/Trip-Editor) normal poppen
+                        // lassen; danach wieder aktivieren, damit der nächste Back auf dem
+                        // Detail erneut zum Dashboard führt.
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            })
 
             if (bottomSheet != null) {
                 try {
@@ -195,6 +284,14 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             translationY = 50f
             animate().alpha(1f).translationY(0f).setDuration(600).setStartDelay(150).start()
         }
+
+        // Info-Icons themefarben tinten (XML-Attr imageTintList ist hier nicht linkbar)
+        // — gleiche Behandlung wie in der Erlebnis-Detailansicht (EntryDetailFragment).
+        try {
+            val onSurfaceVariant = MaterialColors.getColor(view, com.google.android.material.R.attr.colorOnSurfaceVariant)
+            ivCalendarIcon.setColorFilter(onSurfaceVariant)
+            ivGlobeHintIcon.setColorFilter(onSurfaceVariant)
+        } catch (_: Exception) {}
 
         mapboxWebView?.setOnTouchListener { v, event ->
             when (event.action) {
@@ -236,9 +333,17 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 findNavController().navigate(destination, bundle)
             },
             onDeleteMiniStop = { location ->
-                lifecycleScope.launch {
-                    tripDao.deleteLocation(location)
-                }
+                // Sicherheitsfrage vor dem Löschen eines Mini-Stops
+                androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+                    .setTitle(getString(R.string.mini_stop_delete_title))
+                    .setMessage(getString(R.string.mini_stop_delete_msg))
+                    .setPositiveButton(R.string.delete) { _, _ ->
+                        lifecycleScope.launch {
+                            tripDao.deleteLocation(location)
+                        }
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
             },
             onToggleExpand = { sectionId ->
                 val current = expandedSections.value
@@ -255,6 +360,19 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 }
                 val destination = if (isInline) R.id.action_feedFragment_to_newTripFragment else R.id.action_tripDetailFragment_to_newTripFragment
                 findNavController().navigate(destination, bundle)
+            },
+            onRemoveDraft = { stop ->
+                // Bestätigung vor dem Löschen des automatisch erkannten Stop-Entwurfs
+                androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+                    .setTitle(getString(R.string.draft_remove_confirm_title))
+                    .setMessage(getString(R.string.draft_remove_confirm_msg))
+                    .setPositiveButton(getString(R.string.delete)) { _, _ ->
+                        lifecycleScope.launch {
+                            tripDao.deleteStop(stop)
+                        }
+                    }
+                    .setNegativeButton(getString(R.string.cancel), null)
+                    .show()
             },
             onAddStopClick = {
                 val currentContext = context ?: return@TripStopsAdapter
@@ -306,9 +424,9 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         try {
                             if (typeof viewer !== 'undefined') {
                                 if (typeof polylineEntities !== 'undefined' && polylineEntities.length > 0) {
-                                    viewer.zoomTo(polylineEntities, new Cesium.HeadingPitchRange(0, -Math.PI/2, 0));
+                                    window.zoomToRoute(polylineEntities);
                                 } else if (typeof detailEntities !== 'undefined' && detailEntities.length > 0) {
-                                    viewer.zoomTo(detailEntities, new Cesium.HeadingPitchRange(0, -Math.PI/2, 0));
+                                    window.zoomToRoute(detailEntities);
                                 }
                             }
                         } catch(e) {}
@@ -385,13 +503,22 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         .into(ivHero)
                 }
 
-                // compute trip stats
+                // compute trip stats + Zeitraum (Redesign: Editorial-Kopfzeile)
                 lifecycleScope.launch {
                     val stopsForTrip = tripDao.getStopsForTrip(tripId).first()
 
+                    tvRouteCount.text = getString(R.string.trip_route_count, stopsForTrip.size)
+
                     if (stopsForTrip.isNotEmpty()) {
-                        val days = ((stopsForTrip.maxOf { it.date } - stopsForTrip.minOf { it.date }) / (1000 * 60 * 60 * 24)).toInt() + 1
+                        val minDate = stopsForTrip.minOf { it.date }
+                        val maxDate = maxOf(stopsForTrip.maxOf { it.date }, t.endDate ?: 0L)
+                        val days = ((maxDate - minDate) / (1000 * 60 * 60 * 24)).toInt() + 1
                         val stopCount = stopsForTrip.size
+
+                        // Zeitraum-Zeile (Kalender-Icon + Datumsbereich)
+                        val dateFmt = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault())
+                        tvDateRange.text = dateFmt.format(java.util.Date(minDate)) + " – " + dateFmt.format(java.util.Date(maxDate))
+                        llDateRange.visibility = View.VISIBLE
 
                         val countries = mutableSetOf<String>()
                         var distance = 0f
@@ -430,16 +557,8 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         }
 
                         val km = (distance / 1000).toInt()
-                        tvTripStats.text = "${days} Tage · ${stopCount} Stops · ${countries.size} Länder · ${km} km"
+                        tvTripStats.text = getString(R.string.trip_stats_format, days, stopCount, countries.size, km)
                     }
-                }
-
-                // hero image
-                if (t.coverImage != null) {
-                    com.bumptech.glide.Glide.with(this@TripDetailFragment)
-                        .load(java.io.File(t.coverImage))
-                        .centerCrop()
-                        .into(ivHero)
                 }
 
                 if (t.isTrackingActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -485,26 +604,39 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         putInt("tripId", tripId)
                         putString("title", "Trip bearbeiten")
                     }
+                    // ZUERST navigieren, DANN Inline-Detail schließen.
+                    // Vorher: closeDetail() entfernte das Fragment (remove().commit()),
+                    // danach war findNavController() nicht mehr verfügbar -> IllegalStateException-Crash.
                     findNavController().navigate(R.id.newTripFragment, bundle)
+                    if (isInline) (parentFragment as? FeedFragment)?.closeDetail()
                 }
 
-                toolbar.menu.findItem(R.id.action_edit)?.apply {
-                    isVisible = true
-                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                }
-                toolbar.menu.findItem(R.id.action_delete)?.apply {
-                    isVisible = true
-                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                }
-                toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
-
-                if (toolbar.menu.findItem(R.id.action_share) == null) {
-                    toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
-                        setIcon(R.drawable.ic_share)
+                // Inline im Dashboard-Sheet: keine Bearbeiten-/Lösch-Aktionen in der
+                // Toolbar (dort steuert nur der Pfeil zurück). Fullscreen behält alles.
+                if (parentFragment is FeedFragment) {
+                    toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_share)?.isVisible = false
+                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
+                    view.findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.fabEditTrip)?.visibility = View.GONE
+                } else {
+                    toolbar.menu.findItem(R.id.action_edit)?.apply {
+                        isVisible = true
                         setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
                     }
+                    toolbar.menu.findItem(R.id.action_delete)?.apply {
+                        isVisible = true
+                        setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                    }
+                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
+                    if (toolbar.menu.findItem(R.id.action_share) == null) {
+                        toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
+                            setIcon(R.drawable.ic_share)
+                            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                        }
+                    }
+                    toolbar.menu.findItem(R.id.action_share)?.isVisible = true
                 }
-                toolbar.menu.findItem(R.id.action_share)?.isVisible = true
             }
 
         lifecycleScope.launch {
@@ -578,7 +710,9 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         putInt("tripId", tripId)
                         putString("title", "Trip bearbeiten")
                     }
+                    // ZUERST navigieren, DANN Inline-Detail schließen (sonst: Fragment detached -> NavController-Crash)
                     findNavController().navigate(R.id.newTripFragment, bundle)
+                    if (parentFragment is FeedFragment) (parentFragment as FeedFragment).closeDetail()
                     true
                 }
                 R.id.action_delete -> {
@@ -622,7 +756,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         tripDao.insertLocation(newLocation)
                     }
                     Toast.makeText(requireContext(), R.string.added_to_my_feed_success, Toast.LENGTH_SHORT).show()
-                    findNavController().navigateUp()
+                    com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -658,11 +792,18 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     }
 
     private fun showTransportSelection(stopId: Int, currentMode: String?) {
-        val modes = arrayOf("Auto", "Fahrrad", "Flugzeug", "Zug", "Zu Fuß", "Keines")
+        val modes = arrayOf(
+            requireContext().getString(R.string.transport_car),
+            requireContext().getString(R.string.transport_bike),
+            requireContext().getString(R.string.transport_plane),
+            requireContext().getString(R.string.transport_train),
+            requireContext().getString(R.string.transport_walk),
+            requireContext().getString(R.string.transport_none)
+        )
         val modeKeys = arrayOf("car", "bike", "plane", "train", "walk", null)
 
         AlertDialog.Builder(requireContext())
-            .setTitle("Transportmittel wählen")
+            .setTitle(getString(R.string.transport_mode_pick_title))
             .setItems(modes) { _, which ->
                 val selectedMode = modeKeys[which]
                 val hasAnyModeSet = allStops.any { it.transportMode != null }
@@ -680,15 +821,15 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
     private fun askApplyToAll(stopId: Int, mode: String?) {
         AlertDialog.Builder(requireContext())
-            .setTitle("Transportmittel anwenden")
-            .setMessage("Soll dieses Transportmittel für den gesamten Trip übernommen werden?")
-            .setPositiveButton("Ja") { _, _ ->
+            .setTitle(getString(R.string.transport_mode_apply_title))
+            .setMessage(getString(R.string.transport_mode_apply_msg))
+            .setPositiveButton(android.R.string.yes) { _, _ ->
                 lifecycleScope.launch {
                     val tripDao = (requireActivity().application as PlacesApplication).database.tripDao()
                     tripDao.updateAllTransportModes(tripId, mode)
                 }
             }
-            .setNegativeButton("Nein") { _, _ ->
+            .setNegativeButton(android.R.string.no) { _, _ ->
                 lifecycleScope.launch {
                     val tripDao = (requireActivity().application as PlacesApplication).database.tripDao()
                     tripDao.updateTransportMode(stopId, mode)
@@ -709,7 +850,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 val locations = app.database.tripDao().getLocationsForTripSync(tripId)
                 sharingManager.shareTrip(trip, allStops, locations, profile)
             } else {
-                Toast.makeText(currentContext, "Bitte erstelle zuerst ein Profil", Toast.LENGTH_SHORT).show()
+                Toast.makeText(currentContext, getString(R.string.err_profile_needed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -923,9 +1064,9 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     private fun showDeleteConfirmation(app: PlacesApplication) {
         val currentContext = context ?: return
         AlertDialog.Builder(currentContext)
-            .setTitle(R.string.delete_entry)
-            .setMessage(R.string.delete_confirm)
-            .setPositiveButton(R.string.save) { _, _ ->
+            .setTitle(R.string.trip_delete_confirm_title)
+            .setMessage(R.string.trip_delete_confirm_msg)
+            .setPositiveButton(R.string.delete) { _, _ ->
                 lifecycleScope.launch {
                     val tripDao = app.database.tripDao()
                     val trip = tripDao.getTripById(tripId)
@@ -936,7 +1077,11 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         tripDao.deleteTrip(it)
                     }
                     if (isAdded) {
-                        if (parentFragment is FeedFragment) (parentFragment as FeedFragment).closeDetail() else findNavController().navigateUp()
+                        if (parentFragment is FeedFragment) {
+                            (parentFragment as FeedFragment).closeDetail()
+                        } else {
+                            com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
+                        }
                     }
                 }
             }

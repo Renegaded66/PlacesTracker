@@ -1,5 +1,6 @@
 package com.d_drostes_apps.placestracker.ui.feed
 
+import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.location.Geocoder
 import androidx.exifinterface.media.ExifInterface
@@ -38,11 +39,12 @@ import com.d_drostes_apps.placestracker.data.TripStop
 import com.d_drostes_apps.placestracker.ui.newtrip.TripDetailFragment
 import com.d_drostes_apps.placestracker.ui.newtrip.TripStopDetailFragment
 import com.d_drostes_apps.placestracker.utils.GlobeUtils
+import com.d_drostes_apps.placestracker.utils.FabVisibilityRules
 import com.d_drostes_apps.placestracker.utils.ThemeHelper
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.datepicker.MaterialDatePicker
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -80,11 +82,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     private var searchQuery: String = ""
     private val geocoderCache = mutableMapOf<String, Pair<String?, String?>>()
 
-    private var bottomSheetBehavior: BottomSheetBehavior<View>? = null
     private var lastZoomedId: String? = null
+
+    /** Cesium-Seite fertig geladen (onPageFinished)? Erst dann existiert window.zoomToPoint. */
+    private var globePageReady = false
+
+    /** Zoom, der vor dem Fertigladen des Globus angefordert wurde — wird nach onPageFinished nachgeholt. */
+    private var pendingGlobeZoom: (() -> Unit)? = null
 
     private lateinit var feedListLayout: View
     private lateinit var detailContainer: View
+    private var detailSheetBehavior: BottomSheetBehavior<View>? = null
     private lateinit var feedEmptyState: View
 
     private var selectedAutoTripUris = mutableListOf<Uri>()
@@ -97,6 +105,23 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     }
 
     fun getGlobe(): WebView = cesiumWebView
+
+    /** WebView-Höhe an die aktuelle Sheet-Oberkante koppeln → der Globus wird
+     *  dynamisch kleiner, wenn das untere Fragment größer gezogen wird.
+     *  +2px Überlappung: OnSlide/OnStateChanged feuern asynchron zum Frame —
+     *  ohne Überlappung entstünde zwischen WebView-Ende und Sheet-Kante immer
+     *  wieder ein 1px-Spalt, durch den der schwarze Root-Hintergrund als
+     *  „minimaler Balken" aufblitzt. Die 2px werden vom Sheet abgedeckt. */
+    private fun syncGlobeToSheetTop(sheetTop: Int) {
+        if (::cesiumWebView.isInitialized) {
+            val lp = cesiumWebView.layoutParams
+            val target = sheetTop + 2
+            if (lp != null && lp.height != target && sheetTop > 0) {
+                lp.height = target
+                cesiumWebView.layoutParams = lp
+            }
+        }
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -119,6 +144,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         val btnEmptyAddExperience = view.findViewById<MaterialButton>(R.id.btnEmptyAddExperience)
 
         btnEmptyAddExperience.setOnClickListener {
+            com.d_drostes_apps.placestracker.utils.Feedback.tick(btnEmptyAddExperience)
             findNavController().navigate(R.id.newEntryFragment)
         }
 
@@ -146,71 +172,160 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         WebView.setWebContentsDebuggingEnabled(true)
         setupCesiumWebView()
 
-        // --- Bottom Sheet Setup ---
-        val bottomSheet = view.findViewById<View>(R.id.bottomSheet)
-        bottomSheetBehavior = BottomSheetBehavior.from(bottomSheet).apply {
-            isHideable = false
-            peekHeight = (resources.displayMetrics.density * 120).toInt()
-            state = BottomSheetBehavior.STATE_HALF_EXPANDED
-            halfExpandedRatio = 0.6f
-            isFitToContents = false
-        }
-
         recycler = view.findViewById(R.id.feedRecycler)
 
-        // 1. Größe beim Wischen anpassen
-        bottomSheetBehavior?.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onStateChanged(bottomSheet: View, newState: Int) {}
+        // Detail-Ansicht als ziehbares BottomSheet (über dem Feed-Sheet):
+        // COLLAPSED (Peek 38%) = Globe oben voll sichtbar, Detail-Inhalt darunter
+        // HALF/EXPANDED        = Detail-Inhalt fullscreen
+        // Runterziehen         = stoppt an COLLAPSED (Peek) → Detail bleibt immer
+        //                        sichtbar/hochziehbar; geschlossen wird nur per
+        //                        Zurück-Pfeil (handleBack/closeDetail)
+        detailContainer = view.findViewById(R.id.detailFragmentContainer)
+        detailSheetBehavior = BottomSheetBehavior.from(detailContainer).apply {
+            // hideable=false: Das Sheet kann nie komplett weggezogen werden. Damit bleibt
+            // der Detail-Container immer erreichbar — kein "verlorenes Sheet" mehr, das
+            // nur noch per Back-Button zurückgeholt werden kann.
+            isHideable = false
+            // Untergrenze = kleiner Rest-Streifen (~88dp): Der User kann das Detail
+            // so weit runterziehen, dass der Globus (fast) Vollbild hat — aber ein
+            // Stück Sheet (Handle + Titelzeile) bleibt sichtbar und hochziehbar.
+            peekHeight = (88 * resources.displayMetrics.density).toInt()
+            // Startposition beim Öffnen: Die untere Magnet-Position (HALF) soll die
+            // Hero-Galerie (Bilder) VOLL sichtbar lassen, aber nichts weiter darunter.
+            // Sheet-HÖHE bei HALF = ratio × Container-Höhe; sichtbarer Inhalt von
+            // unten bis zur Oberkante = Chrome (Drag-Handle 24dp + Toolbar 56dp) +
+            // Hero (400dp). ratio = (chrome+hero)/Bildschirmhöhe → z.B. 0.6 auf
+            // 800dp: Oberkante bei 320dp, Hero endet exakt an der Sheet-Kante.
+            // Im ersten Layout-Pass wird mit der echten Container-Höhe präzisiert.
+            val density = resources.displayMetrics.density
+            val heroFull = (400 * density).toInt() + (80 * density).toInt()
+            val screenH = resources.displayMetrics.heightPixels
+            halfExpandedRatio = (heroFull.toFloat() / screenH).coerceIn(0.5f, 0.9f)
+            isFitToContents = false
+            skipCollapsed = false
+        }
+        // Sichtbarkeit: nur wenn ein Detail offen ist
+        detailContainer.visibility = View.GONE
+
+        // 🌟 Der Globe füllt den ganzen Bildschirm hinter den Sheets. Der WebView folgt
+        // dynamisch der unteren Sheet-Kante (Resize wie vor Wochen bewährt): Wird das
+        // untere Fragment größer gezogen, schrumpft der Globus entsprechend — die
+        // Weltkugel bleibt immer vollständig im sichtbaren Bereich. Beide Sheets
+        // (Feed-Liste + Detail) teilen sich einen Callback.
+        val feedSheetBehavior = BottomSheetBehavior.from(view.findViewById(R.id.feedListLayout))
+
+        val globeSync = object : BottomSheetBehavior.BottomSheetCallback() {
+            override fun onStateChanged(bottomSheet: View, newState: Int) {
+                syncGlobeToSheetTop(bottomSheet.top)
+                // Nach dem Settle re-compositen (kein JS-Resize-Event — das kann
+                // bei Cesium-Frustum-Berechnung auf manchen GPUs crashen; ein
+                // View-invalidate reicht, damit der neue WebView-Ausschnitt
+                // gezeichnet wird).
+                if (::cesiumWebView.isInitialized) {
+                    cesiumWebView.invalidate()
+                }
+                // FAB nur im Dashboard zeigen — nie bei offenem Detail.
+                // Vorher stand hier "nur bei STATE_HIDDEN ausblenden": Dadurch hat
+                // dieser Callback den Button bei JEDEM Sheet-State != HIDDEN wieder
+                // eingeblendet — auch wenn er gerade von navigateToDetail() für ein
+                // offenes Detail ausgeblendet wurde.
+                updateFabVisibility()
+            }
 
             override fun onSlide(bottomSheet: View, slideOffset: Float) {
-                val layoutParams = cesiumWebView.layoutParams
-                layoutParams.height = bottomSheet.top
-                cesiumWebView.layoutParams = layoutParams
+                syncGlobeToSheetTop(bottomSheet.top)
             }
-        })
+        }
+        feedSheetBehavior.addBottomSheetCallback(globeSync)
+        detailSheetBehavior?.addBottomSheetCallback(globeSync)
 
-        // 2. Größe beim allerersten Layout-Aufbau anpassen
+        // Hinweis: KEIN künstlicher "Drag-Limit"-Callback mehr. Frühere Versionen
+        // verglichen bottomSheet.top (> Abstand der Oberkante vom Bildschirmrand)
+        // mit peekHeight (Höhe des sichtbaren Streifens) — diese beiden Größen sind
+        // NICHT vergleichbar, die Bedingung war fast immer wahr und zerrte das Sheet
+        // beim Öffnen/Ziehen auf die Expanded-Position (Globus nur noch 1cm, Sheet
+        // nicht mehr nach unten ziehbar). hideable=false + Material-Settling sorgen
+        // allein dafür, dass das Sheet an seiner Peek-Kante stoppt und nie
+        // komplett verschwindet.
+
+        // Feed-Sheet auf HALF (Ratio 0.4) starten = Standard-Dashboard: Globe oben
+        // sichtbar (~60%), Liste unten. Runterziehen → COLLAPSED (88dp-Peek)
+        // = Globe fast Vollbild (Rest-Streifen bleibt hochziehbar), hoch → EXPANDED.
+        feedSheetBehavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+        // Initialer Sync: WebView-Höhe an die aktuelle Sheet-Kante koppeln, damit
+        // der Globus von Anfang an im sichtbaren Bereich liegt.
         view.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
             override fun onGlobalLayout() {
-                val sheetTop = bottomSheet.top
+                val sheetTop = view.findViewById<View>(R.id.feedListLayout).top
                 if (sheetTop > 0) {
                     view.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                    val layoutParams = cesiumWebView.layoutParams
-                    layoutParams.height = sheetTop
-                    cesiumWebView.layoutParams = layoutParams
+                    syncGlobeToSheetTop(sheetTop)
                 }
             }
         })
 
-        recycler.setOnTouchListener { _, event ->
-            val behavior = bottomSheetBehavior ?: return@setOnTouchListener false
-            if (behavior.state == BottomSheetBehavior.STATE_HALF_EXPANDED) {
-                behavior.isDraggable = false
-                if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
-                    behavior.isDraggable = true
-                }
-            } else if (behavior.state == BottomSheetBehavior.STATE_EXPANDED) {
-                behavior.isDraggable = !recycler.canScrollVertically(-1)
+        // Rückkehr aus Globe-Fullscreen: Tippen auf den freigelegten Globus oder ein
+        // kleiner "Feed anzeigen"-Griff holt die Liste zurück.
+        // (Beide Sheets sind hideable=false — HIDDEN ist normalerweise unerreichbar.
+        //  Dieser Handler bleibt als Notnetz, falls ein Zustand je verloren geht.)
+        view.findViewById<View>(R.id.globeContainer)?.setOnClickListener {
+            if (feedSheetBehavior.state == BottomSheetBehavior.STATE_HIDDEN) {
+                feedSheetBehavior.state = BottomSheetBehavior.STATE_COLLAPSED
+            } else if (detailContainer.isVisible && detailSheetBehavior?.state == BottomSheetBehavior.STATE_HIDDEN) {
+                detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
             }
-            false
         }
 
-        view.findViewById<View>(R.id.sheetHeaderArea)?.setOnTouchListener { _, _ ->
-            bottomSheetBehavior?.isDraggable = true
-            false
+        // Rückkehr per Geste: Zieht der User im Globe-Fullscreen (Sheet HIDDEN) nach
+        // oben, kommt das Sheet zurück — auch wenn der WebView den Tap gefressen hat.
+        // (Mit hideable=false können die Sheets nicht mehr weggezogen werden; der
+        //  Handler bleibt als Notnetz für unerwartete HIDDEN-Zustände.)
+        val touchSlop = android.view.ViewConfiguration.get(requireContext()).scaledTouchSlop * 2
+        var dragDownY = 0f
+        var dragRestored = false
+        view.findViewById<View>(R.id.globeContainer)?.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    dragDownY = event.rawY
+                    dragRestored = false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (!dragRestored && dragDownY - event.rawY > touchSlop) {
+                        dragRestored = true
+                        if (feedSheetBehavior.state == BottomSheetBehavior.STATE_HIDDEN) {
+                            feedSheetBehavior.state = BottomSheetBehavior.STATE_COLLAPSED
+                        } else if (detailContainer.isVisible && detailSheetBehavior?.state == BottomSheetBehavior.STATE_HIDDEN) {
+                            detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
+                        }
+                    }
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> dragRestored = false
+            }
+            false // nicht konsumieren: WebView behält Globe-Pan/Rotate
         }
         
-        // Handle Back Press to close details
+        // Handle Back Press to close details — Zurück = immer direkt zum Dashboard,
+        // egal wie tief der Inline-Stack ist (Pfeil und System-Back identisch).
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (detailContainer.isVisible) {
-                    handleBack()
+                    closeDetail()
                 } else {
                     isEnabled = false
                     requireActivity().onBackPressed()
                 }
             }
         })
+
+        // Globe-Verbindungen restaurieren, wenn eine Inline-Detailansicht geschlossen wird:
+        // TripDetail ruft im Globe window.setTripPath() auf, das ALLE globalen Polylines
+        // (die Trip-Verbindungen aller Trips) entfernt. Bei Rückkehr ins Dashboard würde
+        // sonst nur die zuletzt angesehene Route als rote Linie übrig bleiben.
+        childFragmentManager.addOnBackStackChangedListener {
+            if (childFragmentManager.backStackEntryCount == 0 && detailContainer.isVisible) {
+                updateGlobeData()
+            }
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -240,6 +355,34 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         val layoutManager = LinearLayoutManager(requireContext())
         recycler.layoutManager = layoutManager
 
+        // --- Live-Tracking Banner im Sheet-Header (Punkt 15: Live muss offensichtlich sein) ---
+        val liveBanner = view.findViewById<View>(R.id.liveTrackingBanner)
+        val liveDot = view.findViewById<View>(R.id.liveDot)
+        val tvLiveTripTitle = view.findViewById<TextView>(R.id.tvLiveTripTitle)
+        var currentLiveTripId: Int = -1
+
+        // Puls-Animation für den Live-Dot (Endlos, sanft)
+        val liveDotAnimator = ObjectAnimator.ofFloat(liveDot, View.SCALE_X, 1f, 1.5f).apply {
+            duration = 700
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            setAutoCancel(true)
+        }
+        val liveDotAlpha = ObjectAnimator.ofFloat(liveDot, View.ALPHA, 1f, 0.4f).apply {
+            duration = 700
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            setAutoCancel(true)
+        }
+
+        liveBanner.setOnClickListener {
+            // Live-Trip direkt öffnen (inline, ohne Stack-Verbiegung)
+            if (currentLiveTripId != -1) {
+                val liveItem = lastItems.find { it is FeedItem.TripItem && it.id == currentLiveTripId }
+                if (liveItem != null) navigateToDetail(liveItem)
+            }
+        }
+
         adapter = FeedAdapter(emptyList(),
             onItemClick = { item, stopId -> navigateToDetail(item, stopId) },
             onConfirmDraft = { item -> confirmDraft(item) },
@@ -249,7 +392,6 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                val behavior = bottomSheetBehavior ?: return
                 if (detailContainer.visibility == View.VISIBLE) return
 
                 if (!recyclerView.canScrollVertically(-1)) {
@@ -274,7 +416,8 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
                     if (id != lastZoomedId) {
                         lastZoomedId = id
-                        val offset = if (behavior.state == BottomSheetBehavior.STATE_HALF_EXPANDED) 0.6 else 0.0
+                        // Kein Sheet-Offset mehr — Globe ist fixierter Header
+                        val offset = 0.0
 
                         if (item is FeedItem.TripItem && item.stops.isNotEmpty()) {
                             val lats = item.stops.mapNotNull { it.location?.split(",")?.getOrNull(0)?.toDoubleOrNull() }
@@ -324,6 +467,32 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 }.collect { combinedItems ->
                     lastItems = combinedItems
                     if (currentFilteredItems.isEmpty()) currentFilteredItems = combinedItems
+
+                    // Live-Banner: sichtbar wenn ein Trip live aufzeichnet
+                    val liveItem = combinedItems.find { it.isLive }
+                    if (liveItem is FeedItem.TripItem) {
+                        currentLiveTripId = liveItem.id
+                        tvLiveTripTitle.text = liveItem.title
+                        if (liveBanner.visibility != View.VISIBLE) {
+                            liveBanner.visibility = View.VISIBLE
+                            liveBanner.alpha = 0f
+                            liveBanner.animate().alpha(1f).setDuration(350).start()
+                            if (!liveDotAnimator.isStarted) {
+                                liveDotAnimator.start()
+                                liveDotAlpha.start()
+                            }
+                        }
+                    } else {
+                        currentLiveTripId = -1
+                        if (liveBanner.visibility == View.VISIBLE) {
+                            liveBanner.animate().alpha(0f).setDuration(350).withEndAction {
+                                liveBanner.visibility = View.GONE
+                            }.start()
+                            liveDotAnimator.cancel()
+                            liveDotAlpha.cancel()
+                        }
+                    }
+
                     applyFilters()
                 }
             }
@@ -332,6 +501,77 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         setupExpandableFab(view)
         setupFilters(view)
         setupViewMode(view)
+        maybeShowOnboardingHint(view)
+
+        // Process-Death-/Config-Restore bereinigen: Android stellt die View-Sichtbarkeit
+        // aus dem SavedState wieder her (detailContainer war sichtbar) und legt alte
+        // Detail-Fragmente in den Container — ohne diesen Reset säße nach dem Neustart
+        // ein "Zombie-Detail" (Fragment-Fetzen unter schwarzem Balken) im Dashboard.
+        if (savedInstanceState != null) {
+            detailContainer.post {
+                if (detailContainer.isVisible) {
+                    closeDetail()
+                    // Nach dem Reset wieder im Standard-Dashboard-Zustand starten.
+                    try {
+                        BottomSheetBehavior.from(feedListLayout).state = BottomSheetBehavior.STATE_HALF_EXPANDED
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    /**
+     * Einsteiger-Tipp: zeigt beim ersten App-Start (bis zum ersten Detail-Öffnen) einen
+     * dezenten Hinweis über dem Feed an, dass das Panel ziehbar ist — Onboarding ohne Zwang.
+     */
+    private fun maybeShowOnboardingHint(view: View) {
+        val prefs = requireContext().getSharedPreferences("ux_onboarding", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("sheet_hint_dismissed", false)) return
+        if (lastItems.isNotEmpty()) return // nur für echte Neulinge
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            // Kurz warten bis erste Flow-Daten da sind; falls dann immer noch leer → Tipp zeigen
+            kotlinx.coroutines.delay(1200)
+            if (!isAdded || lastItems.isNotEmpty()) return@launch
+
+            val hint = com.google.android.material.chip.Chip(requireContext()).apply {
+                text = getString(R.string.onboarding_hint_title)
+                isCloseIconVisible = true
+                chipStrokeWidth = 0f
+                setOnCloseIconClickListener {
+                    prefs.edit().putBoolean("sheet_hint_dismissed", true).apply()
+                    (view.findViewById<View>(R.id.feedRecycler) ?: view).announceForAccessibility("")
+                }
+                setOnClickListener {
+                    prefs.edit().putBoolean("sheet_hint_dismissed", true).apply()
+                    // Tipp weg, FAB-Menü andeuten: das ist die eigentliche Call-to-Action
+                    if (!isFabMenuOpen) view.findViewById<FloatingActionButton>(R.id.fabAdd)?.performClick()
+                }
+            }
+            hint.layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            (view as? android.view.ViewGroup)?.let { root ->
+                (root.findViewById<android.view.ViewGroup>(R.id.feedListLayout) as? android.view.ViewGroup)
+                    ?.let { listLayout ->
+                        val holder = android.widget.FrameLayout(requireContext())
+                        holder.addView(hint, android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL or android.view.Gravity.BOTTOM })
+                        listLayout.post {
+                            try {
+                                listLayout.addView(holder, 0, android.view.ViewGroup.LayoutParams(
+                                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                                ))
+                                com.d_drostes_apps.placestracker.utils.MicroInteractions.popIn(holder)
+                            } catch (_: Exception) {}
+                        }
+                    }
+            }
+        }
     }
 
     private fun setupViewMode(view: View) {
@@ -361,7 +601,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         val dialog = AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
             .setTitle(R.string.auto_trip_default_title)
             .setMessage(getString(R.string.auto_trip_confirm_msg, uris.size))
-            .setPositiveButton(R.string.yes_create) { _, _ -> 
+            .setPositiveButton(R.string.yes_create) { _, _ ->
                 createAutoTrip(uris)
                 selectedAutoTripUris.clear()
             }
@@ -377,12 +617,12 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             .create()
         
         dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        // Kein transparenter Hintergrund mehr — der Dialog braucht eine sichtbare Fläche
         dialog.window?.setDimAmount(0.6f)
     }
 
     private fun createAutoTrip(uris: List<Uri>) {
-        val progressDialog = AlertDialog.Builder(requireContext()).setMessage("Bilder werden verarbeitet...").setCancelable(false).show()
+        val progressDialog = AlertDialog.Builder(requireContext()).setMessage(R.string.processing_images).setCancelable(false).show()
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -458,8 +698,9 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
                 if (imageDataList.isEmpty()) {
                     withContext(Dispatchers.Main) {
-                        progressDialog.dismiss()
-                        Toast.makeText(requireContext(), "Keine gültigen Bilder gefunden.", Toast.LENGTH_SHORT).show()
+                        if (progressDialog.isShowing) progressDialog.dismiss()
+                        if (!isAdded) return@withContext
+                        Toast.makeText(requireContext(), getString(R.string.no_valid_images), Toast.LENGTH_SHORT).show()
                     }
                     return@launch
                 }
@@ -506,7 +747,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 }
 
                 val firstDate = imageDataList.first().second
-                val tripId = tripDao.insertTrip(Trip(title = "Automatische Reise", date = firstDate, coverImage = imageDataList.first().first)).toInt()
+                val tripId = tripDao.insertTrip(Trip(title = getString(R.string.import_trip_title), date = firstDate, coverImage = imageDataList.first().first)).toInt()
 
                 val geocoder = Geocoder(requireContext(), Locale.getDefault())
                 val sdf = SimpleDateFormat("dd.MM.yy", Locale.getDefault())
@@ -550,14 +791,16 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
+                    if (!isAdded) return@withContext
                     findNavController().navigate(R.id.newTripFragment, Bundle().apply {
                         putInt("tripId", tripId)
-                        putString("title", "Automatische Reise bearbeiten")
+                        putString("title", getString(R.string.import_trip_edit_title))
                     })
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    progressDialog.dismiss()
+                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    if (!isAdded) return@withContext
                     Toast.makeText(requireContext(), "Fehler: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             }
@@ -638,14 +881,55 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             
             currentFilteredItems = filtered
             adapter?.updateItems(filtered)
-            feedEmptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+            if (filtered.isEmpty()) {
+                // Empty State sanft einblenden; 🌍 atmet (lebensnah statt statisch)
+                if (feedEmptyState.visibility != View.VISIBLE) {
+                    com.d_drostes_apps.placestracker.utils.MicroInteractions.fadeIn(feedEmptyState, 300)
+                    feedEmptyState.findViewById<View>(R.id.tvEmptyGlobe)?.let {
+                        com.d_drostes_apps.placestracker.utils.MicroInteractions.popIn(it, 150)
+                    }
+                }
+            } else {
+                feedEmptyState.visibility = View.GONE
+            }
             updateGlobeData()
         }
     }
 
-    private fun confirmDraft(item: FeedItem) { if (item is FeedItem.Experience) findNavController().navigate(R.id.newEntryFragment, Bundle().apply { putInt("entryId", item.id); putBoolean("isFromDraft", true) }) else if (item is FeedItem.TripItem) item.stops.find { it.isDraft }?.let { findNavController().navigate(R.id.tripStopDetailFragment, Bundle().apply { putInt("stopId", it.id); putBoolean("isFromDraft", true) }) } }
+    private fun confirmDraft(item: FeedItem) {
+        if (item is FeedItem.Experience) {
+            findNavController().navigate(R.id.newEntryFragment, Bundle().apply { putInt("entryId", item.id); putBoolean("isFromDraft", true) })
+        } else if (item is FeedItem.TripItem) {
+            // Draft-Stop direkt im Editor bestätigen (Titel/Notizen prüfen, speichern entfernt Draft-Status)
+            item.stops.find { it.isDraft }?.let { stop ->
+                findNavController().navigate(R.id.newTripFragment, Bundle().apply {
+                    putInt("tripId", item.id)
+                    putBoolean("directAddStop", true)
+                    putInt("stopId", stop.id)
+                })
+            }
+        }
+    }
 
-    private fun removeDraft(item: FeedItem) { lifecycleScope.launch { if (item is FeedItem.Experience) (requireActivity().application as PlacesApplication).repository.delete(item.entry) else if (item is FeedItem.TripItem) item.stops.filter { it.isDraft }.forEach { (requireActivity().application as PlacesApplication).database.tripDao().deleteStop(it) } } }
+    private fun removeDraft(item: FeedItem) {
+        // Löschen ist destruktiv (Fotos wurden bereits kopiert) → nachfragen
+        androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+            .setTitle(getString(R.string.draft_remove_confirm_title))
+            .setMessage(getString(R.string.draft_remove_confirm_msg))
+            .setPositiveButton(getString(R.string.delete)) { _, _ ->
+                lifecycleScope.launch {
+                    if (item is FeedItem.Experience) {
+                        (requireActivity().application as PlacesApplication).repository.delete(item.entry)
+                    } else if (item is FeedItem.TripItem) {
+                        item.stops.filter { it.isDraft }.forEach {
+                            (requireActivity().application as PlacesApplication).database.tripDao().deleteStop(it)
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(getString(R.string.cancel), null)
+            .show()
+    }
 
     private fun setupCesiumWebView() {
         cesiumWebView.settings.apply {
@@ -678,8 +962,18 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         }, "Android")
         cesiumWebView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                globePageReady = true
+                // Zoom-Wunsch nachholen, der kam, bevor window.zoomToPoint existierte
+                // (z.B. Dashboard-Klick direkt nach App-Start, während Cesium noch lädt).
+                val hadPendingZoom = pendingGlobeZoom != null
+                pendingGlobeZoom?.let { it() }
+                pendingGlobeZoom = null
                 updateGlobeData()
-                cesiumWebView.evaluateJavascript("javascript:if(window.startIntroSpin) window.startIntroSpin();", null)
+                // Kein Intro-Spin, wenn der Nutzer bereits auf ein Erlebnis/Trip geklickt
+                // hat — sonst kämpft die Rotation mit dem Zoom-Flug um die Kamera.
+                if (!hadPendingZoom) {
+                    cesiumWebView.evaluateJavascript("javascript:if(window.startIntroSpin) window.startIntroSpin();", null)
+                }
             }
         }
         val html = try {
@@ -762,7 +1056,43 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         }
     }
 
-    fun navigateToDetail(item: FeedItem, stopId: Int? = null) {
+    /**
+     * Inline vom Dashboard aus direkt zum Trip-Detail wechseln (z.B. Zurück-Pfeil
+     * eines Trip-Stop-Details, wenn das Trip-Detail nicht mehr im Inline-Stack liegt).
+     */
+    fun navigateToTripDetail(tripId: Int) {
+        lastItems.find { it is FeedItem.TripItem && it.id == tripId }?.let { item ->
+            // Ohne BackStack-Eintrag: das Trip-Detail ersetzt den Stop direkt.
+            // Sonst würde der nächste Zurück-Klick den Stop wiederherstellen statt
+            // zum Dashboard zu führen.
+            navigateToDetail(item, addToBackStack = false)
+        }
+    }
+
+    /**
+     * Zoom-Befehl an den Globe schicken — aber erst, wenn die Cesium-Seite wirklich
+     * geladen ist. Davor existiert window.zoomToPoint nicht und der JS-Guard
+     * "if(window.zoomToPoint)" verwirft den Aufruf stillschweigend — genau das hat
+     * sich als "Globus lädt nicht / zoomt nicht zum Trip" gezeigt, wenn man direkt
+     * nach dem App-Start vom Dashboard auf ein Erlebnis oder einen Trip klickt.
+     * Der Wunsch wird gemerkt und nach onPageFinished nachgeholt (nur der letzte zählt).
+     */
+    private fun dispatchGlobeZoom(js: String) {
+        if (!globePageReady) {
+            pendingGlobeZoom = { if (::cesiumWebView.isInitialized) cesiumWebView.evaluateJavascript(js, null) }
+            return
+        }
+        cesiumWebView.evaluateJavascript(js, null)
+    }
+
+    /** Zoom den Feed-Globe sanft auf einen Ort (von Inline-Detailansichten genutzt). */
+    fun zoomGlobeTo(lat: Double, lon: Double) {
+        if (::cesiumWebView.isInitialized) {
+            dispatchGlobeZoom("javascript:if(window.zoomToPoint) window.zoomToPoint($lat, $lon, 0.35);")
+        }
+    }
+
+    fun navigateToDetail(item: FeedItem, stopId: Int? = null, addToBackStack: Boolean = true) {
         val fragment = when {
             stopId != null -> TripStopDetailFragment().apply {
                 arguments = Bundle().apply { putInt("stopId", stopId) }
@@ -782,7 +1112,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                     if (coords.size == 2) {
                         val lat = coords[0].toDoubleOrNull() ?: return@let
                         val lon = coords[1].toDoubleOrNull() ?: return@let
-                        cesiumWebView.evaluateJavascript("javascript:if(window.zoomToPoint) window.zoomToPoint($lat,$lon,0.0);", null)
+                        dispatchGlobeZoom("javascript:if(window.zoomToPoint) window.zoomToPoint($lat,$lon,0.0);")
                     }
                 }
             }
@@ -793,13 +1123,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
                 if (lats.isNotEmpty() && lons.isNotEmpty()) {
                     if (lats.size == 1) {
-                        cesiumWebView.evaluateJavascript("javascript:if(window.zoomToPoint) window.zoomToPoint(${lats[0]},${lons[0]},0.0);", null)
+                        dispatchGlobeZoom("javascript:if(window.zoomToPoint) window.zoomToPoint(${lats[0]},${lons[0]},0.0);")
                     } else {
                         val minLat = lats.minOrNull() ?: return
                         val maxLat = lats.maxOrNull() ?: return
                         val minLon = lons.minOrNull() ?: return
                         val maxLon = lons.maxOrNull() ?: return
-                        cesiumWebView.evaluateJavascript("javascript:if(window.zoomToBounds) window.zoomToBounds($minLat,$minLon,$maxLat,$maxLon,0.0);", null)
+                        // Die Trip-Route zeichnet das inline geöffnete TripDetailFragment
+                        // selbst (setTripPath + viewer.zoomTo). Hier nur sicherstellen,
+                        // dass der Globe auf die Trip-Region zoomt — auch wenn der
+                        // Detail-Fragment-Load noch nicht fertig ist.
+                        dispatchGlobeZoom("javascript:if(window.zoomToBounds) window.zoomToBounds($minLat,$minLon,$maxLat,$maxLon,0.0);")
                     }
                 }
             }
@@ -807,36 +1141,105 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
         feedListLayout.visibility = View.GONE
         detailContainer.visibility = View.VISIBLE
-        view?.findViewById<View>(R.id.fabContainer)?.visibility = View.GONE
+        updateFabVisibility()
+
+        // Detail-Sheet auf HALF (Ratio 0.38) starten = bisherige COLLAPSED-Position:
+        // Globe oben frei (~62%), Inhalt unten. Von dort kann der User runterziehen
+        // bis zur untersten erlaubten Position (COLLAPSED = 88dp-Peek → Globe fast
+        // Vollbild); hideable=false + Material-Settling verhindern, dass das Sheet
+        // je ganz verschwindet. Hochziehen → EXPANDED (Detail fullscreen).
+        // post(): erst nach dem Layout-Pass setzen, sonst springt das Sheet.
+        detailContainer.post {
+            detailSheetBehavior?.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            // Beim Öffnen feuert evtl. kein Sheet-Callback (State war schon HALF/COLLAPSED).
+            // WebView-Höhe explizit an die Detail-Sheet-Kante koppeln, damit der Globus
+            // sofort in der richtigen Größe steht (nicht erst beim ersten Ziehen).
+            detailContainer.post {
+                if (::cesiumWebView.isInitialized) {
+                    syncGlobeToSheetTop(detailContainer.top)
+                    cesiumWebView.invalidate()
+                }
+            }
+        }
         
         val transaction = childFragmentManager.beginTransaction()
             .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
             .replace(R.id.detailFragmentContainer, fragment)
         
-        if (childFragmentManager.findFragmentById(R.id.detailFragmentContainer) != null) {
+        if (addToBackStack && childFragmentManager.findFragmentById(R.id.detailFragmentContainer) != null) {
             transaction.addToBackStack(null)
         }
         
         transaction.commit()
-
-        bottomSheetBehavior?.state = BottomSheetBehavior.STATE_HALF_EXPANDED
     }
 
+    /**
+     * Detail schließen UND zum Dashboard zurückkehren — deterministisch:
+     * 1. Sichtbarkeit sofort umstellen (Dashboard-Liste da, Detail weg) —
+     *    unabhängig von Fragment-Animationen oder laufenden Stack-Operationen.
+     * 2. Fragment-Stack räumen (POP_BACK_STACK_INCLUSIVE + remove), damit beim
+     *    nächsten Öffnen keine alten Frames unter dem frischen Fragment liegen
+     *    ("Pfeil macht nur Änderungen rückgängig" = hängender Stack-Pop).
+     * 3. Sheet-/Feed-Zustand zurücksetzen; kein Resize des Globus-WebView
+     *    (der bleibt auf voller Fläche, siehe globeSync).
+     */
     fun closeDetail() {
-        // Clear backstack when closing detail view entirely
-        while (childFragmentManager.backStackEntryCount > 0) {
-            childFragmentManager.popBackStackImmediate()
-        }
-
+        // 1) Sofort Dashboard herstellen
         feedListLayout.visibility = View.VISIBLE
         detailContainer.visibility = View.GONE
-        view?.findViewById<View>(R.id.fabContainer)?.visibility = View.VISIBLE
-        val fragment = childFragmentManager.findFragmentById(R.id.detailFragmentContainer)
-        if (fragment != null) {
-            childFragmentManager.beginTransaction().remove(fragment).commit()
-        }
+        updateFabVisibility()
         lastZoomedId = null
+
+        // 2) Inline-Fragment-Stack vollständig leeren
+        try {
+            if (childFragmentManager.backStackEntryCount > 0) {
+                childFragmentManager.popBackStackImmediate(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE)
+            }
+            childFragmentManager.findFragmentById(R.id.detailFragmentContainer)?.let { frag ->
+                childFragmentManager.beginTransaction().remove(frag).commitNowAllowingStateLoss()
+            }
+        } catch (_: Exception) {}
+
+        // 3) Sheet-Zustände zurücksetzen (Dashboard: Feed-Sheet auf HALF 0.4) +
+        //    Globus-Höhe wieder an die Feed-Kante koppeln.
+        try {
+            detailSheetBehavior?.state = BottomSheetBehavior.STATE_COLLAPSED
+            val feedBehavior = BottomSheetBehavior.from(feedListLayout)
+            feedBehavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            feedListLayout.post {
+                if (isAdded && ::cesiumWebView.isInitialized && cesiumWebView.isAttachedToWindow) {
+                    syncGlobeToSheetTop(feedListLayout.top)
+                }
+            }
+        } catch (_: Exception) {}
+
         cesiumWebView.evaluateJavascript("javascript:if(window.resetGlobeView) window.resetGlobeView();", null)
+    }
+
+    /**
+     * Einzige Quelle der Wahrheit für die Sichtbarkeit des Dashboard-FAB:
+     * sichtbar NUR, wenn (a) kein Detail offen ist und (b) das Feed-Sheet
+     * nicht gerade den Globus als Fullscreen freigibt.
+     *
+     * Hinweis: Beide Sheets sind hideable=false — der Fullscreen-Fall (b) ist damit
+     * praktisch unerreichbar; die Regel bleibt als Notnetz bestehen.
+     *
+     * Vorher gab es zwei unabhängige Stellen (navigateToDetail/closeDetail und
+     * der BottomSheet-Callback), die sich gegenseitig überschrieben — der
+     * Callback blendete den FAB über geöffneten Details wieder ein.
+     */
+    private fun updateFabVisibility() {
+        val fabContainer = view?.findViewById<View>(R.id.fabContainer) ?: return
+        val detailOpen = this::detailContainer.isInitialized && detailContainer.isVisible
+        val feedSheetHidden = if (this::feedListLayout.isInitialized) {
+            try {
+                BottomSheetBehavior.from(feedListLayout).state == BottomSheetBehavior.STATE_HIDDEN
+            } catch (_: Exception) {
+                false
+            }
+        } else false
+        fabContainer.visibility =
+            if (FabVisibilityRules.shouldShow(detailOpen, feedSheetHidden)) View.VISIBLE else View.GONE
     }
 
     private fun showAddSelectionDialog() {
@@ -887,52 +1290,26 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 radioTrip.isChecked -> showTripSelectionDialog()
             }
         }
-
-        dialog.show()
+        // show() nur einmal — der zweite Aufruf unten war ein Bug (Doppelnutzung desselben Dialogs)
     }
 
     private fun showTripSelectionDialog() {
-        val dialog = AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog).create()
-        val view = layoutInflater.inflate(R.layout.dialog_trip_selection, null)
-        dialog.setView(view)
+        // Modernes BottomSheet statt Radio-Dialog: eine Option = eine klare Karte
+        val bottomSheet = com.google.android.material.bottomsheet.BottomSheetDialog(requireContext())
+        val sheetView = layoutInflater.inflate(R.layout.dialog_trip_selection, null)
+        bottomSheet.setContentView(sheetView)
 
-        dialog.show()
-        val width = (resources.displayMetrics.widthPixels * 0.85).toInt()
-        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setDimAmount(0.6f)
-
-        val radioTracker = view.findViewById<RadioButton>(R.id.radioTripTracker)
-        val radioAuto = view.findViewById<RadioButton>(R.id.radioTripAuto)
-        val btnConfirm = view.findViewById<MaterialButton>(R.id.btnConfirmTripSelection)
-
-        val radios = listOf(radioTracker, radioAuto)
-        radios.forEach { rb ->
-            rb.setOnClickListener {
-                radios.forEach { it.isChecked = false }
-                rb.isChecked = true
-            }
+        sheetView.findViewById<View>(R.id.optionTripTracker).setOnClickListener {
+            bottomSheet.dismiss()
+            findNavController().navigate(R.id.newTripFragment)
         }
 
-        view.findViewById<View>(R.id.layoutOptionTripTracker).setOnClickListener {
-            radios.forEach { it.isChecked = false }
-            radioTracker.isChecked = true
-        }
-        view.findViewById<View>(R.id.layoutOptionTripAuto).setOnClickListener {
-            radios.forEach { it.isChecked = false }
-            radioAuto.isChecked = true
+        sheetView.findViewById<View>(R.id.optionTripAuto).setOnClickListener {
+            bottomSheet.dismiss()
+            autoTripPicker.launch(arrayOf("image/*"))
         }
 
-        btnConfirm.setOnClickListener {
-            dialog.dismiss()
-            if (radioTracker.isChecked) {
-                findNavController().navigate(R.id.newTripFragment)
-            } else {
-                autoTripPicker.launch(arrayOf("image/*"))
-            }
-        }
-
-        dialog.show()
+        bottomSheet.show()
     }
 
     private fun setupExpandableFab(view: View) {
@@ -955,6 +1332,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         }
 
         fabAdd.setOnClickListener {
+            com.d_drostes_apps.placestracker.utils.Feedback.tick(fabAdd)
             if (isFabMenuOpen) {
                 closeFabMenu(fabAdd, layouts)
             } else {
@@ -972,7 +1350,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         AlertDialog.Builder(requireContext())
             .setTitle(getString(R.string.help_title))
             .setMessage(getString(R.string.help_content))
-            .setPositiveButton("Verstanden", null)
+            .setPositiveButton(getString(R.string.understood), null)
             .show()
     }
 

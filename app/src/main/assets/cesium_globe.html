@@ -13,7 +13,11 @@
             width: 100%; height: 100%;
             margin: 0; padding: 0;
             overflow: hidden;
-            background: #000;
+            /* 🌟 App-Bild als Dashboard-Hintergrund (User-Wunsch): das schöne
+               App-Bild liegt hinter dem Globus; der Cesium-Himmel ist transparent,
+               damit es im Weltraum sichtbar wird. */
+            background: #000 center/cover no-repeat fixed;
+            background-image: url('globe_bg.jpg');
         }
 
         #tile-loader {
@@ -35,24 +39,51 @@
         #custom-popup {
             position: absolute; background: rgba(25, 28, 30, 0.95); color: white;
             border-radius: 16px; padding: 16px; width: 220px; box-shadow: 0 8px 24px rgba(0,0,0,0.6);
-            display: none; z-index: 1000; transform: translate(-50%, -100%); margin-top: -35px;
+            display: none; z-index: 1000; transform: translate(-50%, -100%) scale(0.6); margin-top: -35px;
             pointer-events: auto; font-family: sans-serif; border: 1px solid rgba(255,255,255,0.1);
             backdrop-filter: blur(8px);
+            opacity: 0;
+            transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.18s ease-out;
+        }
+        #custom-popup.popup-visible {
+            opacity: 1;
+            transform: translate(-50%, -100%) scale(1);
+        }
+        #custom-popup.popup-hiding {
+            opacity: 0;
+            transform: translate(-50%, -100%) scale(0.75);
+            transition: transform 0.15s ease-in, opacity 0.15s ease-in;
         }
         #custom-popup .close-btn {
             position: absolute; top: 12px; right: 12px; cursor: pointer;
             font-size: 14px; color: #aaa; width: 24px; height: 24px;
             display: flex; align-items: center; justify-content: center;
+            transition: color 0.15s ease, transform 0.15s ease;
         }
+        #custom-popup .close-btn:hover { color: #fff; transform: rotate(90deg); }
         #custom-popup .title { font-size: 16px; font-weight: bold; margin-bottom: 4px; padding-right: 24px; line-height: 1.2;}
         #custom-popup .subtitle { font-size: 12px; color: #ccc; margin-bottom: 12px;}
         #custom-popup .images { display: flex; gap: 6px; margin-bottom: 8px; }
-        #custom-popup .images img { width: 45px; height: 45px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); }
+        #custom-popup .images img {
+            width: 45px; height: 45px; object-fit: cover; border-radius: 8px;
+            border: 1px solid rgba(255,255,255,0.2);
+            opacity: 0; transform: scale(0.5);
+            animation: imgPop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+        #custom-popup .images img:nth-child(2) { animation-delay: 0.06s; }
+        #custom-popup .images img:nth-child(3) { animation-delay: 0.12s; }
+        @keyframes imgPop {
+            0% { opacity: 0; transform: scale(0.5); }
+            100% { opacity: 1; transform: scale(1); }
+        }
         #custom-popup .nav-btn {
             background: #BB86FC; color: black; border-radius: 8px; padding: 8px 0; text-align: center;
             font-weight: bold; font-size: 14px; cursor: pointer; margin-top: 8px; display: flex;
             align-items: center; justify-content: center; gap: 4px;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
         }
+        #custom-popup .nav-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(187,134,252,0.4); }
+        #custom-popup .nav-btn:active { transform: scale(0.97); }
     </style>
 </head>
 <body>
@@ -164,6 +195,9 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
 
     viewer.scene.fog.enabled = false; viewer.scene.globe.showGroundAtmosphere = false;
     viewer.scene.skyAtmosphere.show = false; viewer.scene.highDynamicRange = false;
+    // 🌟 Transparenter Cesium-Himmel: das App-Bild (body-Hintergrund) scheint
+    // hinter dem Globus durch. Nur das Globe-Canvas wird gezeichnet.
+    viewer.scene.backgroundColor = Cesium.Color.TRANSPARENT;
 
     // Zusätzliche Performance‑Optimierung für mobile GPUs
     viewer.scene.requestRenderMode = true;
@@ -256,27 +290,81 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     const markerDataSource = new Cesium.CustomDataSource('markers');
     viewer.dataSources.add(markerDataSource);
 
+    // EINE Größe für ALLE Vorschaubilder (Fix „Größen verstellen sich ständig"):
+    // Erlebnisse, Trip-Stops, Diary-Icons, Cluster UND die Route-Marker der
+    // Trip-Detailansicht nutzen exakt dieselbe sichtbare Kreisgröße. Vorher
+    // gab es drei kontextabhängige Größen (Feed 112px / Cluster 30px /
+    // Route 40px) — je nach Zoom, Typ und Detail-Ansicht sprang die Größe.
+    // WICHTIG: Das Billboard muss die GESAMTE Canvas (inkl. Tipp-Rand) zeigen —
+    // wird es auf MARKER_SIZE gesetzt, schrumpft der sichtbare Kreis mit.
+    const MARKER_SIZE = 40;  // sichtbarer Durchmesser ALLER Vorschau-Marker (90% der vorherigen 45px)
+    const MARKER_CANVAS = MARKER_SIZE + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
+    // Billboards zeigen die volle Canvas 1:1, damit der Kreis exakt MARKER_SIZE ist:
+    const MARKER_BILLBOARD = MARKER_CANVAS;
+    // 🌟 KEINE Distanz-Skalierung (Geräte-Regel aus 3 Fehlversuchen fix10–12:
+    // scaleByDistance machte Marker auf dem Gerät willkürlich unsichtbar).
+    // Billboard-Pixel sind Screen-space konstant — das ist der gerätestabile
+    // Zustand (fix9). Gleichbleibende Größen kommen stattdessen STRUKTURELL:
+    // 1) alle Marker nutzen dieselbe MARKER_SIZE, 2) setTripPath versteckt die
+    // Feed-Schicht, solange ein Trip-Detail seine Route zeigt (keine Doppel-
+    // Marker beim Trip-Zoom), 3) kein removeAll+Neu-Aufbau unveränderter
+    // Marker mehr (Bestandsabgleich in setGlobalData).
+
     // enable clustering for dense friend markers
     markerDataSource.clustering.enabled = true;
-    markerDataSource.clustering.pixelRange = -30; // cluster only when markers overlap ~50%
+    // 🌟 Cluster-Schwelle (User: „Marker dürfen sich weiter überlappen"):
+    // pixelRange ist die Erweiterung der Billboard-Bounding-Box (52px Canvas).
+    // Mit +6 clustern Marker schon bei 64px Zentrumsabstand — die sichtbaren
+    // 40px-Kreise berühren sich dann noch gar nicht. -12 verkleinert die Box
+    // auf 28px: erst bei echter Überlappung der Kreise wird gruppiert.
+    markerDataSource.clustering.pixelRange = -12; // erst bei starker Überlappung clustern
     markerDataSource.clustering.minimumClusterSize = 3;
     markerDataSource.clustering.clusterEvent.addEventListener(async function(clusteredEntities, cluster) {
-        const count = clusteredEntities.length; const firstEntity = clusteredEntities[0];
-        cluster.label.show = false;
+        const count = clusteredEntities.length;
+        // Element MIT Bild waehlen: das erste kann ein Diary-Eintrag (Buch-Icon)
+        // oder ein Marker ohne Foto sein -- dann liefert createRoundImage null
+        // und der Cluster bliebe komplett unsichtbar.
+        const firstEntity = clusteredEntities.find(e => e._originalImage) || clusteredEntities[0];
 
-        // Asynchrones Laden des Cluster-Bildes
-        createRoundImage(firstEntity._originalImage, firstEntity._typeColor, count, firstEntity._borderColor).then(clusterImageUrl => {
-            if (clusterImageUrl) {
-                cluster.billboard.show = true;
-                cluster.billboard.image = clusterImageUrl;
-                cluster.billboard.width = 40; cluster.billboard.height = 40;
-                cluster.billboard.verticalOrigin = Cesium.VerticalOrigin.CENTER;
-                cluster.billboard.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
-                // 🌟 FIX: Cluster bleiben beim Rauszoomen immer sichtbar!
-                cluster.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
+        // RENNEN gegen den Declutter-Pass (device-reproduzierter Fehler):
+        // Cesium zerstoert die Cluster-Billboard-Collection bei JEDER Kamera-
+        // Aenderung (removeAll, bei leerer Collection sogar destroy). Wird das
+        // Bild erst danach gesetzt, wirft billboard.setImage intern
+        // ("Cannot read properties of undefined (reading '_textureAtlas')"),
+        // der Cluster bliebe unsichtbar bis ein spaeterer Pass zufaellig
+        // gewinnt -- genau deshalb erschienen Vorschaubilder erst beim
+        // Reinzoomen, und dichtere Gruppen (mehr clusterEvents) frueher.
+        let clusterImageUrl = null;
+        try {
+            clusterImageUrl = await createRoundImage(firstEntity._originalImage, firstEntity._typeColor, count, firstEntity._borderColor, MARKER_SIZE);
+        } catch (e) {
+            clusterImageUrl = null;
+        }
+
+        try {
+            // Cluster zwischenzeitlich verworfen (oder gar kein Bild): als
+            // Zahl-Label zeigen statt unsichtbar zu bleiben.
+            if (!clusterImageUrl || !cluster.billboard || !cluster.billboard._billboardCollection) {
+                if (cluster.label) cluster.label.show = true;
                 viewer.scene.requestRender();
+                return;
             }
-        });
+            cluster.billboard.show = true;
+            cluster.billboard.image = clusterImageUrl;
+            cluster.billboard.width = MARKER_CANVAS; cluster.billboard.height = MARKER_CANVAS;
+            cluster.billboard.verticalOrigin = Cesium.VerticalOrigin.CENTER;
+            cluster.billboard.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND;
+            cluster.billboard.disableDepthTestDistance = Number.POSITIVE_INFINITY;
+            // Label erst JETZT abschalten -- vorher gesetzt hiesse: faellt das
+            // Bild aus, ist der Cluster weder als Bild noch als Zahl sichtbar.
+            if (cluster.label) cluster.label.show = false;
+            fadeBillboardIn(cluster.billboard);
+            viewer.scene.requestRender();
+        } catch (e) {
+            // Cluster wurde zwischenzeitlich verworfen -> naechster Pass baut
+            // ihn neu auf. Nicht werfen (sonst unhandled rejection im Event).
+            if (cluster.label) cluster.label.show = true;
+        }
     });
 
     let pickerMode = false;
@@ -286,6 +374,15 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     let detailEntities = [];
     let activePopupEntity = null;
     const popupEl = document.getElementById('custom-popup');
+
+    // 🌟 Zustand für gleichbleibende Marker-Größen über alle Ansichten:
+    // globeDataCache  = letzter Dashboard-Datensatz (deterministischer Wiederaufbau,
+    //                   z.B. nach dem Schließen eines Trip-Details)
+    // tripRouteActive = ein Trip-Detail zeigt gerade seine Route; die Feed-Schicht
+    //                   ist dann versteckt (keine gestapelten Doppel-Marker).
+    let globeDataCache = [];
+    let tripRouteActive = false;
+    let feedRebuildSig = null;
 
     const svgPaths = {
         'car': 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.85 7h10.29l1.08 3.11H5.77L6.85 7zM19 17H5v-5h14v5z',
@@ -303,13 +400,46 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     }
 
     function getDiaryIcon(color) {
-        const path = svgPaths['book'];
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="22" fill="${color}" stroke="#ffffff" stroke-width="2"/><path d="${path}" fill="#ffffff" transform="translate(12,12) scale(1)"/></svg>`;
-        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        // 🌟 Canvas-gerendert mit IDENTISCHER Geometrie zum Foto-Marker:
+        // MARKER_SIZE sichtbarer Kreis + 4px weißer Rand + 12px transparenter
+        // Tipp-Rand (= MARKER_CANVAS, Billboard zeigt es 1:1). Vorher: SVG mit
+        // 48er-viewBox wurde auf die volle Billboard-Breite gestreckt — der
+        // Kreis füllte 133px statt 112px und hatte KEINEN Rand → wirkte
+        // "massiv zu groß" neben den Fotos. Jetzt: buchstäblich dieselbe
+        // Kreisgröße wie jedes Foto (deterministisch, kein SVG-Scaling).
+        const size = MARKER_CANVAS;
+        const c = document.createElement('canvas');
+        c.width = size; c.height = size;
+        const ctx = c.getContext('2d');
+        const cc = size / 2, r = MARKER_SIZE / 2;
+        // Glow wie bei Fotos (weicher Schatten in Typfarbe)
+        ctx.save();
+        ctx.beginPath(); ctx.arc(cc, cc, r + 1, 0, Math.PI * 2);
+        ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill();
+        ctx.restore();
+        // Solider Kreis + weißer Rand wie Fotos
+        ctx.beginPath(); ctx.arc(cc, cc, r, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill();
+        ctx.lineWidth = 4; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+        // Buch-Glyph (24x24 Einheiten) auf ~62% des Kreises, zentriert
+        const gs = (r * 2 * 0.62) / 24;
+        ctx.save();
+        ctx.translate(cc - 12 * gs, cc - 12 * gs);
+        ctx.scale(gs, gs);
+        ctx.fillStyle = "#ffffff";
+        try { ctx.fill(new Path2D(svgPaths['book'])); } catch (e) {}
+        ctx.restore();
+        return c.toDataURL("image/png");
     }
 
     function hidePopup() {
-        popupEl.style.display = 'none';
+        if (popupEl.style.display === 'none') { activePopupEntity = null; return; }
+        popupEl.classList.add('popup-hiding');
+        popupEl.classList.remove('popup-visible');
+        setTimeout(() => {
+            popupEl.style.display = 'none';
+            popupEl.classList.remove('popup-hiding');
+        }, 150);
         activePopupEntity = null;
         viewer.scene.requestRender();
     }
@@ -361,13 +491,13 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     // 🌟 FIX: Ein Speicher-Cache, der verhindert, dass gleiche Bilder x-mal gerendert werden!
     const roundImageCache = new Map();
 
-    async function createRoundImage(imageUrl, color, count = 0, borderColor = "#ffffff") {
+    async function createRoundImage(imageUrl, color, count = 0, borderColor = "#ffffff", size = MARKER_SIZE) {
         if (!imageUrl || imageUrl === "null") return null;
-        const cacheKey = `${imageUrl}_${color}_${count}_${borderColor}`;
+        const cacheKey = `${imageUrl}_${color}_${count}_${borderColor}_${size}`;
         if (roundImageCache.has(cacheKey)) return roundImageCache.get(cacheKey);
 
         return new Promise(resolve => {
-            const baseSize = 64; // Klein und extrem schnell
+            const baseSize = size + 24; // Canvas = sichtbarer Kreis + 12px unsichtbarer Tipp-Rand
             const canvas = document.createElement("canvas");
             canvas.width = baseSize; canvas.height = baseSize;
             const ctx = canvas.getContext("2d");
@@ -375,17 +505,131 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             if (!imageUrl.startsWith("data:")) img.crossOrigin = "anonymous";
 
             img.onload = () => {
-                const c = baseSize / 2; const r = 26;
+              try {
+                const c = baseSize / 2; const r = size / 2; // sichtbarer Kreis, Rand = vergrößerte Tapp-Fläche
                 ctx.save(); ctx.beginPath(); ctx.arc(c, c, r + 1, 0, Math.PI * 2);
-                ctx.shadowColor = color; ctx.shadowBlur = 6; ctx.fillStyle = color; ctx.fill(); ctx.restore();
+                ctx.shadowColor = color; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fill(); ctx.restore();
                 ctx.save(); ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.clip();
                 ctx.drawImage(img, c - r, c - r, r * 2, r * 2); ctx.restore();
                 ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2);
-                ctx.strokeStyle = borderColor; ctx.lineWidth = 3; ctx.stroke();
+                ctx.strokeStyle = borderColor; ctx.lineWidth = 4; ctx.stroke();
 
-                const resultUrl = canvas.toDataURL("image/webp", 0.6);
+                // Count-Badge bei Clustern (>1): zeigt gebündelte Marker.
+                // Bei kleinen Clustern (r < 20) proportional verkleinern und
+                // nie über die Canvas-Oberkante ragen lassen.
+                if (count > 1) {
+                    const label = count > 99 ? "99+" : String(count);
+                    const small = r < 20;
+                    ctx.font = "bold " + (small ? (label.length > 1 ? 11 : 13) : (label.length > 1 ? 14 : 17)) + "px sans-serif";
+                    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                    const bw = small ? (label.length > 1 ? 18 : 14) : (label.length > 1 ? 26 : 22);
+                    const bcx = c + r - (small ? 3 : 4);
+                    let bcy = c - r + 4;
+                    if (bcy - bw / 2 < 2) bcy = bw / 2 + 2;
+                    ctx.beginPath(); ctx.arc(bcx, bcy, bw / 2, 0, Math.PI * 2);
+                    ctx.fillStyle = "rgba(20,20,20,0.92)"; ctx.fill();
+                    ctx.lineWidth = small ? 2 : 2.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillText(label, bcx, bcy + 1);
+                }
+
+                // Einige aeltere Android-WebView-GPUs koennen kein WebP-Encoding —
+                // dann schlaegt toDataURL fehl und der Marker bliebe nur ein
+                // Farbpunkt. Fallback: PNG (groesser, aber ueberall unterstuetzt).
+                // WICHTIG: try/catch MUSS im onload-Body stehen — ein .catch()
+                // an der Promise faengt Wuerfe im Callback NICHT ab.
+                let resultUrl = null;
+                try {
+                    resultUrl = canvas.toDataURL("image/webp", 0.6);
+                } catch (e) {
+                    resultUrl = canvas.toDataURL("image/png");
+                }
                 roundImageCache.set(cacheKey, resultUrl);
                 resolve(resultUrl);
+              } catch (e) {
+                resolve(null);
+              }
+            };
+            img.onerror = () => { resolve(null); };
+            img.src = imageUrl;
+        });
+    }
+
+    // 🌟 Sanftes Ein-/Ausblenden der Vorschaubilder (User: „sanft statt abrupt") —
+    // KEIN scaleByDistance (Geräte-Regel), KEINE CallbackProperty (friert im
+    // requestRenderMode ein): statischer color-Wert + requestRender pro Frame.
+    // Nach dem Fade wird color wieder entfernt, damit der bewährte Marker-
+    // Zustand (OHNE color-Property) exakt wiederhergestellt ist.
+    function fadeBillboardIn(bb, duration = 320) {
+        if (!bb) return;
+        try {
+            const start = performance.now();
+            function step(now) {
+                const t = Math.min(1, (now - start) / duration);
+                const e = t * t * (3 - 2 * t); // smoothstep
+                if (t < 1) {
+                    bb.color = Cesium.Color.WHITE.withAlpha(e);
+                    viewer.scene.requestRender();
+                    requestAnimationFrame(step);
+                } else {
+                    bb.color = undefined; // zurück in den bewährten Zustand
+                    viewer.scene.requestRender();
+                }
+            }
+            requestAnimationFrame(step);
+        } catch (e) { /* Fade ist rein kosmetisch — nie werfen */ }
+    }
+
+    // 🌟 Moderne, kompaktere Stop-Pins für die Trip-Detailansicht (User-Wunsch):
+    // runder Foto-Pin mit weißem Ring, weichem Akzent-Glow und dezenter
+    // Nummer (Stopp-Reihenfolge) als Badge — bewusst kleiner als die
+    // 40px-Feed-Marker, aber mit klarer Erkennbarkeit.
+    const STOP_PIN_SIZE = 30;       // sichtbarer Kreisdurchmesser
+    const STOP_PIN_CANVAS = STOP_PIN_SIZE + 22; // + 11px transparenter Tipp-Rand
+    const stopPinCache = new Map();
+
+    function createStopPin(imageUrl, index, color) {
+        if (!imageUrl || imageUrl === "null") return Promise.resolve(null);
+        const cacheKey = `${imageUrl}_${index}_${color}`;
+        if (stopPinCache.has(cacheKey)) return Promise.resolve(stopPinCache.get(cacheKey));
+
+        return new Promise(resolve => {
+            const size = STOP_PIN_CANVAS;
+            const canvas = document.createElement("canvas");
+            canvas.width = size; canvas.height = size;
+            const ctx = canvas.getContext("2d");
+            const img = new Image();
+            if (!imageUrl.startsWith("data:")) img.crossOrigin = "anonymous";
+
+            img.onload = () => {
+                try {
+                    const cc = size / 2; const r = STOP_PIN_SIZE / 2;
+                    // Weicher Glow in Akzentfarbe (wie die Foto-Marker)
+                    ctx.save(); ctx.beginPath(); ctx.arc(cc, cc, r + 1, 0, Math.PI * 2);
+                    ctx.shadowColor = color; ctx.shadowBlur = 10; ctx.fillStyle = color; ctx.fill(); ctx.restore();
+                    // Foto (Kreis geclippt)
+                    ctx.save(); ctx.beginPath(); ctx.arc(cc, cc, r, 0, Math.PI * 2); ctx.clip();
+                    ctx.drawImage(img, cc - r, cc - r, r * 2, r * 2); ctx.restore();
+                    // Weißer Ring
+                    ctx.beginPath(); ctx.arc(cc, cc, r, 0, Math.PI * 2);
+                    ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+                    // Nummern-Badge (klein, am Kreisrand) — moderne Stop-Kennzeichnung
+                    const bw = 15;
+                    const bx = cc + r - 6; const by = cc + r - 6;
+                    ctx.beginPath(); ctx.arc(bx, by, bw / 2, 0, Math.PI * 2);
+                    ctx.fillStyle = "#17181c"; ctx.fill();
+                    ctx.lineWidth = 1.5; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+                    ctx.fillStyle = "#ffffff";
+                    ctx.font = "bold 10px sans-serif";
+                    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                    ctx.fillText(String(index), bx, by + 1);
+                    let url;
+                    try { url = canvas.toDataURL("image/webp", 0.6); } catch (e) { url = canvas.toDataURL("image/png"); }
+                    stopPinCache.set(cacheKey, url);
+                    resolve(url);
+                } catch (e) {
+                    resolve(null);
+                }
             };
             img.onerror = () => { resolve(null); };
             img.src = imageUrl;
@@ -428,7 +672,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             position: Cesium.Cartesian3.fromDegrees(item.lon, item.lat),
             // 🌟 FIX 3: Punkt sofort zeichnen und IMMER über der Erde halten
             point: {
-                pixelSize: 14,
+                pixelSize: MARKER_SIZE,
                 color: Cesium.Color.fromCssColorString(typeColor || "#FF0000"),
                 outlineColor: Cesium.Color.fromCssColorString(borderColor),
                 outlineWidth: 2,
@@ -448,29 +692,37 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 if (finalImageUrl) {
                     entity.billboard = {
                         image: finalImageUrl,
-                        width: 40,
-                        height: 40,
+                        width: MARKER_BILLBOARD,
+                        height: MARKER_BILLBOARD,
                         verticalOrigin: Cesium.VerticalOrigin.CENTER,
                         heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                        disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                        scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.4)
+                        disableDepthTestDistance: Number.POSITIVE_INFINITY
+                        // 🌟 KEINE Pop-in-Skalierung (scale bleibt 1): Eine
+                        // CallbackProperty-Animation friert im requestRenderMode
+                        // mitten im 0.2-Zustand ein (die Clock tickt nur bei
+                        // Renders) und springt später "zufällig" auf voll —
+                        // genau das „Größen verstellen sich ständig"-Symptom.
                     };
                     entity.point = undefined; // Punkt verstecken, sobald das Bild da ist
                     entity._safeImageUrl = finalImageUrl;
+                    fadeBillboardIn(entity.billboard);
                     viewer.scene.requestRender();
                 }
             });
         } else if (item.type === "diary") {
-            // Diary-Eintrag ohne Bild -> Buch-Icon anzeigen
+            // Diary-Eintrag ohne Bild -> Buch-Icon, GLEICH groß wie die
+            // Foto-Vorschauen (User: „so groß wie die restlichen Vorschaubilder").
             entity.billboard = {
                 image: getDiaryIcon(typeColor),
-                width: 32,
-                height: 32,
+                width: MARKER_BILLBOARD,
+                height: MARKER_BILLBOARD,
                 verticalOrigin: Cesium.VerticalOrigin.CENTER,
                 heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.4)
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
             };
+            fadeBillboardIn(entity.billboard);
+            // WICHTIG: Den großen Fallback-Punkt ausblenden, sonst liegt ein
+            // riesiger lila Kreis unter dem Icon („massiv riesig").
             entity.point = undefined;
         }
         viewer.scene.requestRender();
@@ -486,72 +738,115 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         } catch(e){}
     };
 
+    // Dashboard-Marker aus einem Datensatz aufbauen. Läuft nur, wenn KEIN
+    // Trip-Detail aktiv ist. Der Signature-Vergleich verhindert identische
+    // Neu-Aufbauten: Vorher rissen onResume/Filter/DB-Updates jedes Mal ALLE
+    // Marker ab und bauten sie neu (Pop-in, Cluster-Sprünge = „Größen
+    // verstellen sich ständig"). Unveränderte Daten = keine Berührung.
+    function rebuildFeedMarkers(items) {
+        markerDataSource.show = true;
+        const sig = JSON.stringify(items);
+        if (sig === feedRebuildSig) { viewer.scene.requestRender(); return; }
+        feedRebuildSig = sig;
+
+        // Alte Reste vollständig ausräumen: Route-Marker/-Linien eines evtl.
+        // gerade geschlossenen Trip-Details, Linien, Feed-Marker, Popup.
+        clearDetails();
+        polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = [];
+        markerDataSource.entities.removeAll();
+        hidePopup();
+
+        let i = 0;
+        function processChunk() {
+            const chunkEnd = Math.min(i + 25, items.length);
+            for (; i < chunkEnd; i++) {
+                const item = items[i];
+                if(item.type === "experience") {
+                    addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#4CAF50", "#ffffff");
+                }
+                else if(item.type === "diary") {
+                    // 🌟 FIX 5: Tagebücher in Lila (#BB86FC)
+                    addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#BB86FC", "#ffffff");
+                }
+                else if(item.type === "trip") {
+                    let coordinates = [];
+                    if (item.stops) {
+                        for (const s of item.stops) {
+                            if(s.lat && s.lon) {
+                                coordinates.push(Cesium.Cartesian3.fromDegrees(s.lon, s.lat));
+                                s.tripName = item.title;
+                                addMarkerToSource(markerDataSource, s, "stop_"+item.id+"_"+s.id, "#FF0000", "#ffffff");
+                            }
+                        }
+                    }
+                    if (coordinates.length > 1) {
+                        // dezente Trip-Route: dünn, halbtransparent, weiß
+                        polylineEntities.push(viewer.entities.add({
+                            polyline: {
+                                positions: coordinates,
+                                width: 1.5,
+                                material: Cesium.Color.WHITE.withAlpha(0.55),
+                                clampToGround: true
+                            }
+                        }));
+                    }
+                }
+            }
+            viewer.scene.requestRender();
+            if (i < items.length) {
+                requestAnimationFrame(processChunk);
+            }
+        }
+        processChunk();
+    }
+
     window.setGlobalData = function(data) {
         try {
             const items = typeof data === 'string' ? JSON.parse(data) : data;
-            markerDataSource.entities.removeAll(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
-
-            let i = 0;
-            function processChunk() {
-                const chunkEnd = Math.min(i + 25, items.length);
-                for (; i < chunkEnd; i++) {
-                    const item = items[i];
-                    if(item.type === "experience") {
-                        addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#4CAF50", "#ffffff");
-                    }
-                    else if(item.type === "diary") {
-                        // 🌟 FIX 5: Tagebücher in Lila (#BB86FC)
-                        addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#BB86FC", "#ffffff");
-                    }
-                    else if(item.type === "trip") {
-                        let coordinates = [];
-                        if (item.stops) {
-                            for (const s of item.stops) {
-                                if(s.lat && s.lon) {
-                                    coordinates.push(Cesium.Cartesian3.fromDegrees(s.lon, s.lat));
-                                    s.tripName = item.title;
-                                    addMarkerToSource(markerDataSource, s, "stop_"+item.id+"_"+s.id, "#FF0000", "#ffffff");
-                                }
-                            }
-                        }
-                        if (coordinates.length > 1) {
-                            polylineEntities.push(viewer.entities.add({ polyline: { positions: coordinates, width: 4.0, material: Cesium.Color.RED, clampToGround: true } }));
-                        }
-                    }
-                }
-                viewer.scene.requestRender();
-                if (i < items.length) {
-                    requestAnimationFrame(processChunk);
-                }
-            }
-            processChunk();
+            globeDataCache = items;
+            if (!tripRouteActive) rebuildFeedMarkers(items);
+            // Trip-Detail aktiv: NUR Cache pflegen. Dessen setTripPath hat die
+            // Feed-Schicht versteckt — ein Rebuild hier würde die Route mit
+            // großen Feed-Markern überlagern (der „Trip-Zoom = riesig"-Bug).
         } catch(e){}
     };
 
     // Original trip path (used by TripDetail)
 window.setTripPath = function(data) {
-        clearDetails(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
         try {
             const items = typeof data === 'string' ? JSON.parse(data) : data;
-            let coordinates = []; let prevPos = null;
+            // 🌟 FIX „Trip-Klick = Vorschaubilder riesig": Die Route-Marker der
+            // Trip-Detailansicht sind die EINZIGEN sichtbaren Marker. Vorher
+            // blieben die 112px-Feed-Marker an denselben Stop-Positionen liegen
+            // und überlagerten die Route mehrfach — im Nah-Zoom wirkte das wie
+            // riesige, gestapelte Vorschaubilder. Die Feed-Schicht wird deshalb
+            // versteckt (nicht gelöscht) und von resetGlobeView/setGlobalData
+            // deterministisch wiederhergestellt.
+            tripRouteActive = true;
+            markerDataSource.show = false;
+            clearDetails(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
+            let coordinates = []; let prevPos = null; let stopIndex = 0;
             for (let i = 0; i < items.length; i++) {
                 const item = items[i]; const pos = Cesium.Cartesian3.fromDegrees(item.lon, item.lat); coordinates.push(pos);
                 if (prevPos && item.transportMode && svgPaths[item.transportMode]) {
                     const midPos = Cesium.Cartesian3.lerp(prevPos, pos, 0.5, new Cesium.Cartesian3());
                     const maxVisibility = Math.max(Cesium.Cartesian3.distance(prevPos, pos) * 4.0, 50000.0);
-                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 28, height: 28, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility) } }));
+                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility) } }));
                 }
                 if (!item.isMini) {
+                    stopIndex++;
 
                     const color = "#FF0000";
 
                     const entity = viewer.entities.add({
                         position: pos,
                         point: {
-                            pixelSize: 15,
-                            color: Cesium.Color.RED,
+                            // Platzhalter-Punkt in Pin-Größe (STOP_PIN_SIZE), damit
+                            // beim Austausch gegen den Pin die sichtbare Größe nicht springt.
+                            pixelSize: STOP_PIN_SIZE,
+                            color: Cesium.Color.fromCssColorString(color),
                             outlineColor: Cesium.Color.WHITE,
-                            outlineWidth: 3,
+                            outlineWidth: 2,
                             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                             disableDepthTestDistance: Number.POSITIVE_INFINITY
                         }
@@ -565,22 +860,25 @@ window.setTripPath = function(data) {
 
                     if (item.image && item.image !== "" && item.image !== "null") {
 
-                        createRoundImage(item.image, color).then(img => {
+                        // 🌟 Redesign: moderne kompakte Stop-Pins (STOP_PIN_SIZE +
+                        // Nummern-Badge) statt der großen 40px-Feed-Marker — der
+                        // User möchte Stopps „modern & fancy", etwas kleiner.
+                        createStopPin(item.image, stopIndex, color).then(img => {
 
                             if (img) {
 
                                 entity.billboard = {
                                     image: img,
-                                    width: 40,
-                                    height: 40,
+                                    width: STOP_PIN_CANVAS,
+                                    height: STOP_PIN_CANVAS,
                                     verticalOrigin: Cesium.VerticalOrigin.CENTER,
                                     heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                                    disableDepthTestDistance: Number.POSITIVE_INFINITY,
-                                    scaleByDistance: new Cesium.NearFarScalar(1000, 1.0, 20000000, 0.4)
+                                    disableDepthTestDistance: Number.POSITIVE_INFINITY
                                 };
 
                                 entity.point = undefined;
 
+                                fadeBillboardIn(entity.billboard);
                                 viewer.scene.requestRender();
                             }
                         });
@@ -592,7 +890,7 @@ window.setTripPath = function(data) {
                     detailEntities.push(viewer.entities.add({
                         position: pos,
                         point: {
-                            pixelSize: 8,
+                            pixelSize: 10,
                             color: Cesium.Color.WHITE.withAlpha(0.8),
                             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                             disableDepthTestDistance: 0
@@ -602,8 +900,19 @@ window.setTripPath = function(data) {
                 prevPos = pos;
             }
             if (coordinates.length > 1) {
-                const polyline = viewer.entities.add({ polyline: { positions: coordinates, width: 5.0, material: Cesium.Color.RED, clampToGround: true } });
-                polylineEntities.push(polyline); viewer.zoomTo(polyline, new Cesium.HeadingPitchRange(0, -Math.PI/2, 0));
+                // 🌟 Verbindungs-Linie: DOPPELT (User: weiß war auf hellem Satellitenland
+                // unsichtbar). Dunkle Outline (8px) + weiße Mittellinie (4px, 0.95 Alpha)
+                // — wie bei Google Maps/Strava auf jedem Untergrund sichtbar.
+                const outline = viewer.entities.add({
+                    polyline: { positions: coordinates, width: 8.0,
+                        material: Cesium.Color.fromCssColorString('#20242b').withAlpha(0.60), clampToGround: true }
+                });
+                const whiteLine = viewer.entities.add({
+                    polyline: { positions: coordinates, width: 4.0,
+                        material: Cesium.Color.WHITE.withAlpha(0.95), clampToGround: true }
+                });
+                polylineEntities.push(outline, whiteLine);
+                window.zoomToRoute(coordinates);
             }
             viewer.scene.requestRender();
         } catch(e) {}
@@ -689,7 +998,14 @@ window.setFriendData = function(points, routes) {
                 });
             }
 
-            popupEl.style.display = 'block';
+            // Popup mit Pop-in-Animation zeigen (nur wenn nicht bereits sichtbar)
+            if (popupEl.style.display !== 'block') {
+                popupEl.style.display = 'block';
+                requestAnimationFrame(() => { popupEl.classList.add('popup-visible'); });
+            } else {
+                popupEl.classList.add('popup-visible');
+                popupEl.classList.remove('popup-hiding');
+            }
             viewer.camera.flyTo({
                 destination: Cesium.Cartesian3.fromDegrees(data.lon, data.lat, viewer.camera.positionCartographic.height),
                 duration: 0.5
@@ -727,13 +1043,73 @@ window.setFriendData = function(points, routes) {
         viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, 15000), duration: 1.2 });
     };
 
+    // 🌟 Näherer Trip-Zoom (User-Wunsch: „kommt ruhig noch etwas näher, ganze
+    // Route sichtbar, aber Stopps erkennbar"). Range = Bounding-Sphere-Radius
+    // * 1.1 statt der automatischen Distanz (~1.75x Radius) — dadurch ist die
+    // Kamera deutlich näher, die Route bleibt aber vollständig im Bild.
+    window.zoomToRoute = function(positionList) {
+        try {
+            if (!positionList || positionList.length === 0) return;
+            // positionList akzeptiert: [Cartesian3, ...] ODER Entities mit position
+            // ODER ein einzelnes Entity (Polyline) mit polyline.positions.
+            const positions = [];
+            const t = viewer.clock.currentTime;
+            const list = Array.isArray(positionList) ? positionList : [positionList];
+            for (let i = 0; i < list.length; i++) {
+                const e = list[i];
+                if (!e) continue;
+                if (e.x !== undefined && e.y !== undefined && e.z !== undefined) {
+                    positions.push(e); // rohe Cartesian3-Position
+                } else if (e.position && e.position.getValue) {
+                    const p = e.position.getValue(t);
+                    if (p) positions.push(p);
+                } else if (e.polyline && e.polyline.positions) {
+                    const ps = e.polyline.positions.getValue
+                        ? e.polyline.positions.getValue(t)
+                        : e.polyline.positions;
+                    if (ps) { for (let j = 0; j < ps.length; j++) if (ps[j]) positions.push(ps[j]); }
+                }
+            }
+            if (positions.length === 0) return;
+            const sphere = Cesium.BoundingSphere.fromPoints(positions);
+            // Näher als der Cesium-Standard (1.5x Sicherheitsfaktor), aber die
+            // Route bleibt GARANTIERT vollständig sichtbar: Distanz wird aus dem
+            // tatsächlichen vertikalen FOV berechnet (1.1x Faktor statt 1.5x).
+            // flyToBoundingSphere nimmt HeadingPitchRange.range als absolute
+            // Distanz vom Sphärenzentrum — die Kamera schwebt direkt über der
+            // Route (pitch -90°) in der berechneten Höhe.
+            const fovy = viewer.camera.frustum.fovy || (Math.PI / 3);
+            const halfTan = Math.tan(fovy / 2);
+            const range = Math.max(sphere.radius / halfTan * 1.1, sphere.radius * 1.2, 4000.0);
+            viewer.camera.flyToBoundingSphere(sphere, {
+                duration: 1.2,
+                offset: new Cesium.HeadingPitchRange(0, -Math.PI / 2, range)
+            });
+        } catch (e) { /* Zoom ist kosmetisch — nie werfen */ }
+    };
+
     window.zoomToBounds = function(minLat, minLon, maxLat, maxLon, offset) {
-        let latPadding = (maxLat - minLat) * 0.2; let lonPadding = (maxLon - minLon) * 0.2;
-        if (latPadding === 0) latPadding = 0.5; if (lonPadding === 0) lonPadding = 0.5;
+        // Wesentlich engeres Padding als vorher (0.2 → 0.06): der User möchte
+        // beim Trip-Klick näher ran — ganze Route sichtbar, Stopps erkennbar.
+        let latPadding = (maxLat - minLat) * 0.06; let lonPadding = (maxLon - minLon) * 0.06;
+        if (latPadding < 0.04) latPadding = 0.08; if (lonPadding < 0.04) lonPadding = 0.08;
         viewer.camera.flyTo({ destination: Cesium.Rectangle.fromDegrees(minLon - lonPadding, minLat - latPadding, maxLon + lonPadding, maxLat + latPadding), duration: 1.2 });
     };
 
-    window.resetGlobeView = function() { viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(10, 50, 14000000), duration: 1.5 }); };
+    window.resetGlobeView = function() {
+        // 🌟 Trip-Detail beendet → Route-Marker/-Linien entfernen und die Feed-
+        // Marker deterministisch aus dem Cache wiederherstellen. Egal in welcher
+        // Reihenfolge Kotlin resetGlobeView/setGlobalData feuert: die Feed-Schicht
+        // wird hier IMMER wieder sichtbar (show=true in rebuildFeedMarkers) —
+        // kein Zustand, in dem versteckte Marker oder Route-Reste hängen bleiben.
+        if (tripRouteActive) {
+            tripRouteActive = false;
+            polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = [];
+        }
+        clearDetails();
+        rebuildFeedMarkers(globeDataCache);
+        viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(10, 50, 14000000), duration: 1.5 });
+    };
 
     window.startIntroSpin = function() {
         if (!window.Android || !window.Android.checkAndMarkSpun) return;

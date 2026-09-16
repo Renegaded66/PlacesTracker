@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.exifinterface.media.ExifInterface
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
 import com.bumptech.glide.Glide
 import com.d_drostes_apps.placestracker.PlacesApplication
 import com.d_drostes_apps.placestracker.R
@@ -29,6 +30,7 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
 
     private var selectedDate: Calendar = Calendar.getInstance()
     private var isTimeSet = false
+    private var isDirty = false
     private var selectedCoverImage: String? = null
     private val selectedPeople = mutableSetOf<String>()
     private var selectedLocation: Pair<Double, Double>? = null
@@ -89,7 +91,36 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
 
         view.findViewById<View>(R.id.btnSaveDiary).setOnClickListener { saveEntry() }
 
+        // Unsaved-Changes-Schutz (konsistent zu Trip-/Entry-Editor)
+        etTitle.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { isDirty = true }
+        })
+        etNotes.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { isDirty = true }
+        })
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { handleBackPressed() }
+        })
+
         setupPeopleAutocomplete()
+    }
+
+    /** Back im Diary-Editor: bei ungespeicherten Änderungen nachfragen. */
+    private fun handleBackPressed() {
+        if (isDirty) {
+            androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+                .setTitle(getString(R.string.unsaved_changes_title))
+                .setMessage(getString(R.string.unsaved_changes_message))
+                .setPositiveButton(getString(R.string.discard)) { _, _ -> findNavController().navigateUp() }
+                .setNegativeButton(getString(R.string.keep_editing), null)
+                .show()
+        } else {
+            findNavController().navigateUp()
+        }
     }
 
     private fun loadEntryData() {
@@ -129,7 +160,9 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
                     addPersonChip(person)
                 }
                 
-                view?.findViewById<Button>(R.id.btnSaveDiary)?.text = "Änderungen speichern"
+                view?.findViewById<Button>(R.id.btnSaveDiary)?.text = getString(R.string.action_save_changes)
+                // Laden feuert die TextWatcher → Dirty-Flag zurücksetzen
+                isDirty = false
             }
         }
     }
@@ -188,7 +221,7 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
         val latLong = FloatArray(2)
         if (exif?.getLatLong(latLong) == true) {
             updateLocation(latLong[0].toDouble(), latLong[1].toDouble())
-            Toast.makeText(requireContext(), "Standort übernommen", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), getString(R.string.location_applied), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -274,14 +307,18 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
             val sdf = SimpleDateFormat("HH:mm 'Uhr'", Locale.getDefault())
             tvTime.text = sdf.format(selectedDate.time)
         } else {
-            tvTime.text = "Uhrzeit hinzufügen"
+            tvTime.text = getString(R.string.add_time)
         }
     }
 
     private fun saveEntry() {
         val title = etTitle.text.toString()
         if (title.isBlank()) {
-            Toast.makeText(requireContext(), "Bitte gib einen Titel ein", Toast.LENGTH_SHORT).show()
+            // Inline-Feedback statt Toast: Shake + Haptik direkt am Feld
+            com.d_drostes_apps.placestracker.utils.Feedback.reject(etTitle)
+            com.d_drostes_apps.placestracker.utils.Feedback.shake(etTitle)
+            Toast.makeText(requireContext(), getString(R.string.err_title_needed), Toast.LENGTH_SHORT).show()
+            etTitle.requestFocus()
             return
         }
 
@@ -289,6 +326,10 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
             selectedDate.set(Calendar.HOUR_OF_DAY, 0)
             selectedDate.set(Calendar.MINUTE, 0)
         }
+
+        val btn = view?.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSaveDiary)
+        btn?.let { com.d_drostes_apps.placestracker.utils.SaveButton.toLoading(it, getString(R.string.action_saving)) }
+        com.d_drostes_apps.placestracker.utils.Feedback.confirm(etTitle)
 
         val entry = Entry(
             id = if (editingEntryId != -1) editingEntryId else 0,
@@ -305,6 +346,8 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
 
         lifecycleScope.launch {
             (requireActivity().application as PlacesApplication).repository.insert(entry)
+            isDirty = false
+            btn?.let { com.d_drostes_apps.placestracker.utils.SaveButton.toIdle(it, getString(R.string.action_saved)) }
             requireActivity().onBackPressedDispatcher.onBackPressed()
         }
     }
