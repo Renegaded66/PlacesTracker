@@ -325,6 +325,7 @@
     <string name="add_selection_diary_desc">Notez vos pensées et expériences dans de courtes notes.</string>
 
     <string name="trip_selection_title">Quel type de voyage ?</string>
+    <string name="trip_selection_subtitle">Comment souhaitez-vous enregistrer votre voyage ?</string>
     <string name="trip_selection_tracker">Traqueur de voyage</string>
     <string name="trip_selection_tracker_desc">Suivez votre voyage en direct pendant vos déplacements.</string>
     <string name="trip_selection_auto">Voyage terminé</string>
@@ -350,4 +351,18 @@
     <string name="battery_optimization_enabled">L’optimisation de la batterie est activée – les fonctions en arrière-plan peuvent être limitées.</string>
 
     <string name="weather_icon">Icône météo</string>
+
+    <!-- Editeur d'etape (refonte) -->
+    <string name="back">Retour</string>
+    <string name="stop_editor_headline">Nouvelle étape</string>
+    <string name="stop_editor_edit_headline">Modifier l\'étape</string>
+    <string name="stop_editor_subtitle">Capturez ce moment avec lieu, heure et photos.</string>
+    <string name="stop_section_title">Titre</string>
+    <string name="stop_section_time">Moment</string>
+    <string name="stop_section_location">Lieu</string>
+    <string name="stop_section_media">Photos et vidéos</string>
+    <string name="stop_section_notes">Notes</string>
+    <string name="stop_label_date">Date</string>
+    <string name="stop_label_time">Heure</string>
+    <string name="stop_location_pick">Choisir le lieu</string>
 </resources>

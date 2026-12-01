@@ -322,6 +322,7 @@
     <string name="add_selection_diary_desc">Record thoughts and experiences in short notes.</string>
 
     <string name="trip_selection_title">What kind of trip?</string>
+    <string name="trip_selection_subtitle">How would you like to capture your trip?</string>
     <string name="trip_selection_tracker">Trip tracker</string>
     <string name="trip_selection_tracker_desc">Track your journey live while traveling.</string>
     <string name="trip_selection_auto">Finished trip</string>
@@ -428,4 +429,18 @@
     <string name="trip_stats_format">%1$d days · %2$d stops · %3$d countries · %4$d km</string>
     <string name="trip_route_header">Itinerary</string>
     <string name="trip_route_count">%1$d stops</string>
+
+    <!-- Stop editor (redesign) -->
+    <string name="back">Back</string>
+    <string name="stop_editor_headline">New stop</string>
+    <string name="stop_editor_edit_headline">Edit stop</string>
+    <string name="stop_editor_subtitle">Capture this moment with place, time and photos.</string>
+    <string name="stop_section_title">Title</string>
+    <string name="stop_section_time">When</string>
+    <string name="stop_section_location">Location</string>
+    <string name="stop_section_media">Photos &amp; videos</string>
+    <string name="stop_section_notes">Notes</string>
+    <string name="stop_label_date">Date</string>
+    <string name="stop_label_time">Time</string>
+    <string name="stop_location_pick">Choose location</string>
 </resources>

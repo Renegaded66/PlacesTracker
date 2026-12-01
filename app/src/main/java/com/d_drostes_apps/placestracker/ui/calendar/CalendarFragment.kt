@@ -176,15 +176,21 @@ class CalendarFragment : Fragment(R.layout.fragment_calendar) {
             rvEntries.adapter = DayEntriesAdapter(entries) { entry ->
                 dialog.dismiss()
                 val isStop = day.items.any { it is CalendarItem.Stop && it.id == entry.id && it.title == entry.title }
-                
-                val bundle = Bundle().apply {
-                    putInt(if (isStop) "stopId" else "entryId", entry.id)
+
+                // Ergebnis an das Dashboard geben und dort hin wechseln. Frueher
+                // wurde der Tab-Listener ausgeloest UND direkt die Detail-Destination
+                // angesteuert — zwei konkurrierende Navigationen, je nach Timing
+                // landete man im Feed statt im Detail.
+                val result = if (isStop) {
+                    com.d_drostes_apps.placestracker.ui.feed.FeedFragment.resultForStop(entry.id)
+                } else {
+                    com.d_drostes_apps.placestracker.ui.feed.FeedFragment.resultForEntry(entry.id)
                 }
-                
+                parentFragmentManager.setFragmentResult(
+                    com.d_drostes_apps.placestracker.ui.feed.FeedFragment.RESULT_OPEN_DETAIL,
+                    result
+                )
                 requireActivity().findViewById<BottomNavigationView>(R.id.bottomNav)?.selectedItemId = R.id.feedFragment
-                
-                val destination = if (isStop) R.id.tripStopDetailFragment else R.id.entryDetailFragment
-                findNavController().navigate(destination, bundle)
             }
         }
         dialog.show()

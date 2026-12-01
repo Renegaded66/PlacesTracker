@@ -324,6 +324,7 @@
     <string name="add_selection_diary_desc">Anote seus pensamentos.</string>
 
     <string name="trip_selection_title">Que tipo de viagem?</string>
+    <string name="trip_selection_subtitle">Como você quer registrar sua viagem?</string>
     <string name="trip_selection_tracker">Rastreamento de viagem</string>
     <string name="trip_selection_auto">Viagem completa</string>
 
@@ -349,4 +350,18 @@
     <string name="trip_selection_tracker_desc">Acompanhe sua viagem ao vivo</string>
     <string name="trip_selection_auto_desc">Adicione imagens com dados de localização para gerar uma viagem completa</string>
     <string name="add_more_images">Adicionar mais imagens</string>
+
+    <!-- Editor de parada (redesign) -->
+    <string name="back">Voltar</string>
+    <string name="stop_editor_headline">Nova parada</string>
+    <string name="stop_editor_edit_headline">Editar parada</string>
+    <string name="stop_editor_subtitle">Registre este momento com local, hora e fotos.</string>
+    <string name="stop_section_title">Título</string>
+    <string name="stop_section_time">Momento</string>
+    <string name="stop_section_location">Local</string>
+    <string name="stop_section_media">Fotos e vídeos</string>
+    <string name="stop_section_notes">Notas</string>
+    <string name="stop_label_date">Data</string>
+    <string name="stop_label_time">Hora</string>
+    <string name="stop_location_pick">Escolher local</string>
 </resources>

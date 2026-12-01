@@ -321,6 +321,7 @@
     <string name="add_selection_diary_desc">Halte Gedanken und Erlebnisse in kurzen Notizen fest.</string>
 
     <string name="trip_selection_title">Welche Art von Reise?</string>
+    <string name="trip_selection_subtitle">Wie möchtest du deine Reise festhalten?</string>
     <string name="trip_selection_tracker">Reise Tracker</string>
     <string name="trip_selection_tracker_desc">Tracke live deine Reise während du unterwegs bist.</string>
     <string name="trip_selection_auto">Fertige Reise</string>
@@ -434,4 +435,18 @@
     <string name="view_on_globe_hint">Auf dem Globus ansehen</string>
     <string name="no_photos_yet">Noch keine Fotos</string>
     <string name="no_photos_hint">Füge Fotos hinzu, um dein Erlebnis lebendig zu machen</string>
+
+    <!-- Stopp-Editor (Redesign) -->
+    <string name="back">Zurück</string>
+    <string name="stop_editor_headline">Neuer Stopp</string>
+    <string name="stop_editor_edit_headline">Stopp bearbeiten</string>
+    <string name="stop_editor_subtitle">Halte diesen Moment mit Ort, Zeit und Fotos fest.</string>
+    <string name="stop_section_title">Titel</string>
+    <string name="stop_section_time">Zeitpunkt</string>
+    <string name="stop_section_location">Standort</string>
+    <string name="stop_section_media">Fotos &amp; Videos</string>
+    <string name="stop_section_notes">Notizen</string>
+    <string name="stop_label_date">Datum</string>
+    <string name="stop_label_time">Uhrzeit</string>
+    <string name="stop_location_pick">Standort wählen</string>
 </resources>

@@ -31,4 +31,15 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowElevation">8dp</item>
     </style>
+
+    <!-- Sektionslabel im Stopp-Editor: ruhig, klein, gesperrt -->
+    <style name="StopEditor.SectionLabel" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:letterSpacing">0.14</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
 </resources>

@@ -15,7 +15,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ImageButton
-import android.widget.RadioButton
 import androidx.activity.result.PickVisualMediaRequest
 import android.widget.TextView
 import android.widget.Toast
@@ -60,6 +59,18 @@ import java.util.*
 import androidx.core.view.isVisible
 
 class FeedFragment : Fragment(R.layout.fragment_feed) {
+
+    companion object {
+        /** Ergebnis-Key: eine Detailansicht soll im Dashboard geoeffnet werden. */
+        const val RESULT_OPEN_DETAIL = "feed_open_detail"
+        const val EXTRA_OPEN_TRIP = "openTripId"
+        const val EXTRA_OPEN_ENTRY = "openEntryId"
+        const val EXTRA_OPEN_STOP = "openStopId"
+
+        fun resultForTrip(tripId: Int): Bundle = Bundle().apply { putInt(EXTRA_OPEN_TRIP, tripId) }
+        fun resultForEntry(entryId: Int): Bundle = Bundle().apply { putInt(EXTRA_OPEN_ENTRY, entryId) }
+        fun resultForStop(stopId: Int): Bundle = Bundle().apply { putInt(EXTRA_OPEN_STOP, stopId) }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -502,6 +513,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         setupFilters(view)
         setupViewMode(view)
         maybeShowOnboardingHint(view)
+        setupNavigationResults()
 
         // Process-Death-/Config-Restore bereinigen: Android stellt die View-Sichtbarkeit
         // aus dem SavedState wieder her (detailContainer war sichtbar) und legt alte
@@ -1092,6 +1104,55 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         }
     }
 
+    /**
+     * Ergebnisse aus anderen Screens (Trip-Editor, Kalender, Reise-Partner)
+     * oeffnen die gewuenschte Detailansicht direkt hier im Dashboard-Sheet.
+     * Das Fragment-Result-API liefert genau einmal — kein doppeltes Oeffnen
+     * nach Prozess-Tod oder View-Neuaufbau.
+     */
+    private fun setupNavigationResults() {
+        parentFragmentManager.setFragmentResultListener(RESULT_OPEN_DETAIL, viewLifecycleOwner) { _, bundle ->
+            when {
+                bundle.containsKey(EXTRA_OPEN_TRIP) -> openTripDetailById(bundle.getInt(EXTRA_OPEN_TRIP))
+                bundle.containsKey(EXTRA_OPEN_ENTRY) -> openEntryDetailById(bundle.getInt(EXTRA_OPEN_ENTRY))
+                bundle.containsKey(EXTRA_OPEN_STOP) -> openStopDetailById(bundle.getInt(EXTRA_OPEN_STOP))
+            }
+        }
+    }
+
+    private fun openTripDetailById(tripId: Int) {
+        if (tripId <= 0 || !isAdded) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val dao = (requireActivity().application as PlacesApplication).database.tripDao()
+            val trip = dao.getTripById(tripId) ?: return@launch
+            val stops = dao.getStopsForTripSync(tripId)
+            if (!isAdded || view == null) return@launch
+            navigateToDetail(FeedItem.TripItem(trip, stops), addToBackStack = false)
+        }
+    }
+
+    private fun openEntryDetailById(entryId: Int) {
+        if (entryId <= 0 || !isAdded) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val entry = (requireActivity().application as PlacesApplication).database.entryDao().getEntryById(entryId)
+                ?: return@launch
+            if (!isAdded || view == null) return@launch
+            navigateToDetail(FeedItem.Experience(entry), addToBackStack = false)
+        }
+    }
+
+    private fun openStopDetailById(stopId: Int) {
+        if (stopId <= 0 || !isAdded) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val tripDao = (requireActivity().application as PlacesApplication).database.tripDao()
+            val stop = tripDao.getStopById(stopId) ?: return@launch
+            val trip = tripDao.getTripById(stop.tripId) ?: return@launch
+            val stops = tripDao.getStopsForTripSync(stop.tripId)
+            if (!isAdded || view == null) return@launch
+            navigateToDetail(FeedItem.TripItem(trip, stops), stopId = stopId, addToBackStack = false)
+        }
+    }
+
     fun navigateToDetail(item: FeedItem, stopId: Int? = null, addToBackStack: Boolean = true) {
         val fragment = when {
             stopId != null -> TripStopDetailFragment().apply {
@@ -1242,57 +1303,6 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             if (FabVisibilityRules.shouldShow(detailOpen, feedSheetHidden)) View.VISIBLE else View.GONE
     }
 
-    private fun showAddSelectionDialog() {
-        val dialog = AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog).create()
-        val view = layoutInflater.inflate(R.layout.dialog_add_selection, null)
-        dialog.setView(view)
-        
-        dialog.show()
-        val width = (resources.displayMetrics.widthPixels * 0.85).toInt()
-        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.window?.setDimAmount(0.6f)
-
-        val radioExperience = view.findViewById<RadioButton>(R.id.radioExperience)
-        val radioTrip = view.findViewById<RadioButton>(R.id.radioTrip)
-        val radioDiary = view.findViewById<RadioButton>(R.id.radioDiary)
-
-        val btnConfirm = view.findViewById<MaterialButton>(R.id.btnConfirmSelection)
-
-        // RadioButton Logic (Manual group)
-        val radios = listOf(radioExperience, radioTrip, radioDiary)
-        radios.forEach { rb ->
-            rb.setOnClickListener {
-                radios.forEach { it.isChecked = false }
-                rb.isChecked = true
-            }
-        }
-
-        // Layout click logic
-        view.findViewById<View>(R.id.layoutOptionExperience).setOnClickListener {
-            radios.forEach { it.isChecked = false }
-            radioExperience.isChecked = true
-        }
-        view.findViewById<View>(R.id.layoutOptionTrip).setOnClickListener {
-            radios.forEach { it.isChecked = false }
-            radioTrip.isChecked = true
-        }
-        view.findViewById<View>(R.id.layoutOptionDiary).setOnClickListener {
-            radios.forEach { it.isChecked = false }
-            radioDiary.isChecked = true
-        }
-
-        btnConfirm.setOnClickListener {
-            dialog.dismiss()
-            when {
-                radioExperience.isChecked -> findNavController().navigate(R.id.newEntryFragment)
-                radioDiary.isChecked -> findNavController().navigate(R.id.newDiaryEntryFragment)
-                radioTrip.isChecked -> showTripSelectionDialog()
-            }
-        }
-        // show() nur einmal — der zweite Aufruf unten war ein Bug (Doppelnutzung desselben Dialogs)
-    }
-
     private fun showTripSelectionDialog() {
         // Modernes BottomSheet statt Radio-Dialog: eine Option = eine klare Karte
         val bottomSheet = com.google.android.material.bottomsheet.BottomSheetDialog(requireContext())
@@ -1301,7 +1311,11 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
         sheetView.findViewById<View>(R.id.optionTripTracker).setOnClickListener {
             bottomSheet.dismiss()
-            findNavController().navigate(R.id.newTripFragment)
+            // Reise Tracker = Live-Tracking: Toggle im Editor direkt voraktivieren.
+            findNavController().navigate(
+                R.id.newTripFragment,
+                Bundle().apply { putBoolean("preTracking", true) }
+            )
         }
 
         sheetView.findViewById<View>(R.id.optionTripAuto).setOnClickListener {

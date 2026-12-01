@@ -260,23 +260,26 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             if (bottomSheet != null) {
                 try {
                     bottomSheetBehavior = BottomSheetBehavior.from(bottomSheet)
-                    bottomSheetBehavior?.isFitToContents = false
-                    bottomSheetBehavior?.halfExpandedRatio = 0.6f
-                    bottomSheetBehavior?.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+                    bottomSheetBehavior?.apply {
+                        isFitToContents = false
+                        halfExpandedRatio = 0.6f
+                        // Frueher konnte das Sheet komplett weggewischt werden; dann
+                        // blieb nur die Karte und es gab keinen Weg zurueck. Peek haelt
+                        // Griff + Kopfzeile immer sichtbar, hideable=false verhindert
+                        // das Verschwinden.
+                        isHideable = false
+                        skipCollapsed = false
+                        peekHeight = (120 * resources.displayMetrics.density).toInt()
+                        isDraggable = true
+                        state = BottomSheetBehavior.STATE_HALF_EXPANDED
+                    }
                 } catch (e: IllegalArgumentException) {}
             }
 
-            nestedScroll.setOnTouchListener { _, event ->
-                if (bottomSheetBehavior?.state == BottomSheetBehavior.STATE_HALF_EXPANDED) {
-                    bottomSheetBehavior?.isDraggable = false
-                    if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
-                        bottomSheetBehavior?.isDraggable = true
-                    }
-                } else if (bottomSheetBehavior?.state == BottomSheetBehavior.STATE_EXPANDED) {
-                    bottomSheetBehavior?.isDraggable = !nestedScroll.canScrollVertically(-1)
-                }
-                false
-            }
+            // KEIN eigener Touch-Listener mehr: Der deaktivierte waehrend jeder
+            // Beruehrung isDraggable und liess sich nur ueber den Griff ziehen —
+            // nach dem Erstellen wirkte das Sheet dadurch "festgefroren".
+            // BottomSheetBehavior + NestedScrollView regeln Scrollen/Ziehen selbst.
         }
 
         view.findViewById<View>(R.id.llTripContent)?.apply {
@@ -598,7 +601,9 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 val isShared = t.friendId != null
 
                 val fabEdit = view.findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.fabEditTrip)
-                fabEdit?.visibility = View.VISIBLE
+                // Inline liegt der FAB ueber dem Sheet-Inhalt; im Inline-Modus
+                // uebernimmt die Toolbar (Bearbeiten-Icon) die Aktion.
+                fabEdit?.visibility = if (isInline) View.GONE else View.VISIBLE
                 fabEdit?.setOnClickListener {
                     val bundle = Bundle().apply {
                         putInt("tripId", tripId)
@@ -611,31 +616,25 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                     if (isInline) (parentFragment as? FeedFragment)?.closeDetail()
                 }
 
-                // Inline im Dashboard-Sheet: keine Bearbeiten-/Lösch-Aktionen in der
-                // Toolbar (dort steuert nur der Pfeil zurück). Fullscreen behält alles.
-                if (parentFragment is FeedFragment) {
-                    toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
-                    toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
-                    toolbar.menu.findItem(R.id.action_share)?.isVisible = false
-                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
-                    view.findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.fabEditTrip)?.visibility = View.GONE
-                } else {
-                    toolbar.menu.findItem(R.id.action_edit)?.apply {
-                        isVisible = true
-                        setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                    }
-                    toolbar.menu.findItem(R.id.action_delete)?.apply {
-                        isVisible = true
-                        setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                    }
-                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
-                    if (toolbar.menu.findItem(R.id.action_share) == null) {
-                        toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
-                            setIcon(R.drawable.ic_share)
-                            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                        }
-                    }
-                    toolbar.menu.findItem(R.id.action_share)?.isVisible = true
+                // Bearbeiten/Loeschen/Teilen sind AUCH im Dashboard-Inline-Detail
+                // erreichbar — vorher waren sie dort ausgeblendet, wodurch es
+                // ueberhaupt keinen Weg mehr gab, einen Trip zu bearbeiten/loeschen.
+                val onSurface = MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
+                toolbar.menu.findItem(R.id.action_edit)?.apply {
+                    isVisible = true
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    icon?.setTint(onSurface)
+                }
+                toolbar.menu.findItem(R.id.action_share)?.apply {
+                    isVisible = true
+                    icon?.setTint(onSurface)
+                }
+                toolbar.menu.findItem(R.id.action_delete)?.apply {
+                    isVisible = true
+                    icon?.setTint(onSurface)
+                }
+                toolbar.menu.findItem(R.id.action_add_shared)?.apply {
+                    isVisible = isShared && !isInline
                 }
             }
 

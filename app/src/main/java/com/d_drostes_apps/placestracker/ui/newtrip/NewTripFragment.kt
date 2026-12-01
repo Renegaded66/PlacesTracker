@@ -120,6 +120,13 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         val inputTitle = view.findViewById<android.widget.EditText>(R.id.inputTripTitle)
         val inputNotes = view.findViewById<android.widget.EditText>(R.id.inputTripNotes)
         val switchAutoTrip = view.findViewById<SwitchMaterial>(R.id.switchAutoTrip)
+        // Reise-Tracker-Einstieg (Dashboard -> Plus -> Trip -> Reise Tracker):
+        // Live-Tracking ist dort der Zweck der Reise -> Toggle voraktivieren.
+        // Bewusst VOR setupDirtyTracking, damit das keinen "ungespeichert"-Zustand erzeugt.
+        val preTracking = arguments?.getBoolean("preTracking") ?: false
+        if (editingTripId == -1 && preTracking) {
+            switchAutoTrip.isChecked = true
+        }
         //val switchPublicTrip = view.findViewById<SwitchMaterial>(R.id.switchPublicTrip)
         val rvStops = view.findViewById<RecyclerView>(R.id.rvTripStops)
         val btnAddStop = view.findViewById<MaterialButton>(R.id.btnAddStop)
@@ -421,20 +428,11 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     com.d_drostes_apps.placestracker.utils.SaveButton.toIdle(it, getString(R.string.action_saved))
                 }
 
-                val bundle = Bundle().apply {
-                    putInt("tripId", finalTripId)
-                }
-                if (editingTripId != -1 && findNavController().previousBackStackEntry?.destination?.id == R.id.tripDetailFragment) {
-                    // Bearbeiten vom Detail aus: zurück — das Detail aktualisiert sich selbst per Flow
-                    findNavController().navigateUp()
-                } else {
-                    // Neuer Trip oder Editor kam aus anderem Kontext: zum Detail,
-                    // Editor per popUpTo vom Stack nehmen → Back landet im Feed
-                    findNavController().navigate(
-                        R.id.action_newTripFragment_to_tripDetailFragment,
-                        bundle
-                    )
-                }
+                // Nach dem Speichern IMMER zurueck ins Dashboard und dort das
+                // Trip-Detail oeffnen — einheitlich fuer Neu-Anlegen und Bearbeiten.
+                // Frueher landete man im Fullscreen-Detail (dessen Sheet nicht sauber
+                // ziehbar war) bzw. blieb bei "Stopp hinzufuegen" im Editor haengen.
+                returnToTripDetail(finalTripId)
             }
         }
     }
@@ -475,17 +473,49 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         ratingBar.setOnRatingBarChangeListener { _, _, _ -> markDirty() }
     }
 
-    /** Back im Editor: bei ungespeicherten Änderungen nachfragen, sonst direkt raus. */
+    /**
+     * Back im Editor: bei ungespeicherten Aenderungen nachfragen.
+     * Bei einer BESTEHENDEN Reise fuehrt Back immer zurueck in deren
+     * Detailansicht (nicht auf die nackte Feed-Liste) — konsistent mit dem
+     * Speichern. Nur beim Neu-Anlegen geht es direkt ins Dashboard.
+     */
     private fun handleBackPressed() {
         if (isDirty) {
             androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
                 .setTitle(getString(R.string.unsaved_changes_title))
                 .setMessage(getString(R.string.unsaved_changes_message))
-                .setPositiveButton(getString(R.string.discard)) { _, _ -> findNavController().navigateUp() }
+                .setPositiveButton(getString(R.string.discard)) { _, _ -> leaveEditor() }
                 .setNegativeButton(getString(R.string.keep_editing), null)
                 .show()
         } else {
+            leaveEditor()
+        }
+    }
+
+    /** Verlässt den Editor: bestehende Reise -> Detail, neue Reise -> Dashboard. */
+    private fun leaveEditor() {
+        if (editingTripId != -1) {
+            returnToTripDetail(editingTripId)
+        } else {
             findNavController().navigateUp()
+        }
+    }
+
+    /**
+     * Zurueck ins Dashboard und dort das Trip-Detail oeffnen.
+     * Das Fragment-Result wird VOR dem Pop gesetzt, damit der Feed es beim
+     * naechsten ON_START genau einmal empfaengt (kein Doppel-Oeffnen).
+     */
+    private fun returnToTripDetail(tripId: Int) {
+        if (tripId <= 0) { findNavController().navigateUp(); return }
+        parentFragmentManager.setFragmentResult(
+            com.d_drostes_apps.placestracker.ui.feed.FeedFragment.RESULT_OPEN_DETAIL,
+            com.d_drostes_apps.placestracker.ui.feed.FeedFragment.resultForTrip(tripId)
+        )
+        val nav = findNavController()
+        if (!nav.popBackStack(R.id.feedFragment, false)) {
+            // Kein Feed im Stack (z. B. Deep-Link): normal zum Dashboard navigieren.
+            com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
         }
     }
 
@@ -550,12 +580,14 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         dialog.setContentView(R.layout.dialog_add_trip_stop)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
-        val inputStopTitle = dialog.findViewById<TextInputEditText>(R.id.inputStopTitle)
-        val inputStopNotes = dialog.findViewById<TextInputEditText>(R.id.inputStopNotes)
+        val inputStopTitle = dialog.findViewById<android.widget.EditText>(R.id.inputStopTitle)
+        val inputStopNotes = dialog.findViewById<android.widget.EditText>(R.id.inputStopNotes)
         val tvDate = dialog.findViewById<TextView>(R.id.tvStopDateDisplay)
         val tvTime = dialog.findViewById<TextView>(R.id.tvStopTimeDisplay)
         val tvCoords = dialog.findViewById<TextView>(R.id.tvStopCoordinates)
-        val btnLocation = dialog.findViewById<MaterialButton>(R.id.btnStopLocation)
+        val btnLocation = dialog.findViewById<View>(R.id.btnStopLocation)
+        val cardDate = dialog.findViewById<View>(R.id.cardStopDateEditor)
+        val cardTime = dialog.findViewById<View>(R.id.cardStopTimeEditor)
         val btnConfirm = dialog.findViewById<MaterialButton>(R.id.btnConfirmStop)
         val btnDelete = dialog.findViewById<MaterialButton>(R.id.btnDeleteStop)
         val btnBack = dialog.findViewById<View>(R.id.btnBackToTrip)
@@ -596,6 +628,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         }
 
         existingStop?.let {
+            dialog.findViewById<TextView>(R.id.tvStopEditorHeadline)?.text = getString(R.string.stop_editor_edit_headline)
             inputStopTitle.setText(it.title)
             inputStopNotes.setText(it.notes)
             selectedDate.timeInMillis = it.date
@@ -655,20 +688,25 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         rvMedia.adapter = mediaAdapter
         currentMediaAdapter = mediaAdapter
 
-        dialog.findViewById<View>(R.id.ivStopCalendar).setOnClickListener {
+        fun pickDate() {
             DatePickerDialog(requireContext(), { _, y, m, d ->
                 selectedDate.set(y, m, d)
                 tvDate.text = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(selectedDate.time)
             }, selectedDate.get(Calendar.YEAR), selectedDate.get(Calendar.MONTH), selectedDate.get(Calendar.DAY_OF_MONTH)).show()
         }
-
-        dialog.findViewById<View>(R.id.ivStopTime).setOnClickListener {
+        fun pickTime() {
             TimePickerDialog(requireContext(), { _, h, m ->
                 selectedDate.set(Calendar.HOUR_OF_DAY, h)
                 selectedDate.set(Calendar.MINUTE, m)
                 tvTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(selectedDate.time)
-            }, 12, 0, true).show()
+            }, selectedDate.get(Calendar.HOUR_OF_DAY), selectedDate.get(Calendar.MINUTE), true).show()
         }
+
+        // Ganze Karte antippbar (nicht nur das kleine Icon) — grosszuegige Touch-Ziele.
+        cardDate.setOnClickListener { pickDate() }
+        cardTime.setOnClickListener { pickTime() }
+        dialog.findViewById<View>(R.id.ivStopCalendar).setOnClickListener { pickDate() }
+        dialog.findViewById<View>(R.id.ivStopTime).setOnClickListener { pickTime() }
 
         btnLocation.setOnClickListener {
             LocationPickerDialog { lat, lon ->
@@ -742,9 +780,14 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                 updateAdapterItems()
                // updateTripMap()
                 com.d_drostes_apps.placestracker.utils.SaveButton.toIdle(btnConfirm, getString(R.string.action_saved))
+                // Bei einer bestehenden Reise zurueck zum Trip-Detail — genau wie
+                // nach dem Speichern des Trips. Bei einem NEUEN Trip bleiben wir im
+                // Editor, sonst ginge die ungespeicherte Reise verloren.
+                val returnToDetail = editingTripId != -1 && !isDirty
                 dialog.dismiss()
 
                 Toast.makeText(requireContext(), getString(R.string.stop_saved), Toast.LENGTH_SHORT).show()
+                if (returnToDetail) returnToTripDetail(editingTripId)
             }
         }
         dialog.show()

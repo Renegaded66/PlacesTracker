@@ -1,126 +1,288 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Stopp-Editor: Editorial-Look wie die grossen Editoren (serif-Headline,
+     Karten auf #1E1E1E, ruhige Sektionslabels) mit sticky Save-Footer.
+     Reihenfolge = Zeichenreihenfolge: Scroll zuerst, Kopf + Footer darueber. -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/stopEditorRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface">
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="?android:attr/windowBackground">
+        android:clipToPadding="false"
+        android:paddingTop="92dp"
+        android:paddingBottom="176dp"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="20dp">
+            android:orientation="vertical">
 
-            <!-- Toolbar-ähnlicher Header mit Zurück-Pfeil -->
-            <LinearLayout
+            <!-- Hero-Headline -->
+            <TextView
+                android:id="@+id/tvStopEditorHeadline"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/stop_editor_headline"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="34sp"
+                android:fontFamily="serif"
+                android:textStyle="bold" />
+
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:layout_marginTop="24dp"
-                android:layout_marginBottom="24dp">
+                android:layout_marginTop="8dp"
+                android:text="@string/stop_editor_subtitle"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="14sp" />
 
-                <ImageButton
-                    android:id="@+id/btnBackToTrip"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/ic_arrow_back"
-                    android:contentDescription="@string/toggle_fullscreen_map"
-                    app:tint="?attr/colorOnSurface" />
+            <View
+                android:layout_width="56dp"
+                android:layout_height="4dp"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="28dp"
+                android:background="?attr/colorPrimary" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:text="@string/add_timepoint"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+            <!-- ============ Titel ============ -->
+            <TextView
+                style="@style/StopEditor.SectionLabel"
+                android:text="@string/stop_section_title" />
 
-            <com.google.android.material.textfield.TextInputLayout
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                android:hint="@string/stop_title_hint">
-                <com.google.android.material.textfield.TextInputEditText
+                android:layout_marginTop="10dp"
+                app:cardBackgroundColor="@color/stop_editor_card"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
+
+                <EditText
                     android:id="@+id/inputStopTitle"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-            </com.google.android.material.textfield.TextInputLayout>
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                android:hint="@string/notes_hint">
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/inputStopNotes"
-                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="top"
-                    android:inputType="textMultiLine"
-                    android:minLines="3" />
-            </com.google.android.material.textfield.TextInputLayout>
+                    android:hint="@string/stop_title_hint"
+                    android:background="@null"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="#66FFFFFF"
+                    android:textSize="20sp"
+                    android:fontFamily="serif-medium"
+                    android:inputType="textCapSentences"
+                    android:padding="18dp"
+                    android:importantForAutofill="no" />
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ============ Zeitpunkt ============ -->
+            <TextView
+                style="@style/StopEditor.SectionLabel"
+                android:layout_marginTop="24dp"
+                android:text="@string/stop_section_time" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:gravity="center_vertical"
+                android:layout_marginTop="10dp"
                 android:orientation="horizontal">
-                <ImageView
-                    android:id="@+id/ivStopCalendar"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:src="@drawable/ic_calendar"
-                    android:padding="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless" />
-                <TextView
-                    android:id="@+id/tvStopDateDisplay"
-                    android:layout_width="wrap_content"
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardStopDateEditor"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/date_hint" />
-                <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
-                <ImageView
-                    android:id="@+id/ivStopTime"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:src="@android:drawable/ic_menu_recent_history"
-                    android:padding="4dp"
-                    android:background="?attr/selectableItemBackgroundBorderless" />
-                <TextView
-                    android:id="@+id/tvStopTimeDisplay"
-                    android:layout_width="wrap_content"
+                    android:layout_weight="1"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:cardBackgroundColor="@color/stop_editor_card"
+                    app:cardCornerRadius="18dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp"
+                    android:foreground="?attr/selectableItemBackground">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <ImageButton
+                            android:id="@+id/ivStopCalendar"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_calendar"
+                            android:contentDescription="@string/date_hint"
+                            app:tint="?attr/colorPrimary" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/stop_label_date"
+                            android:textAllCaps="true"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="10sp"
+                            android:letterSpacing="0.12" />
+
+                        <TextView
+                            android:id="@+id/tvStopDateDisplay"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/date_hint"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardStopTimeEditor"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="@string/time_hint" />
+                    android:layout_weight="1"
+                    android:layout_marginStart="12dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:cardBackgroundColor="@color/stop_editor_card"
+                    app:cardCornerRadius="18dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp"
+                    android:foreground="?attr/selectableItemBackground">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <ImageButton
+                            android:id="@+id/ivStopTime"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_schedule"
+                            android:contentDescription="@string/time_hint"
+                            app:tint="?attr/colorPrimary" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/stop_label_time"
+                            android:textAllCaps="true"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="10sp"
+                            android:letterSpacing="0.12" />
+
+                        <TextView
+                            android:id="@+id/tvStopTimeDisplay"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/time_hint"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
+            <!-- ============ Standort ============ -->
+            <TextView
+                style="@style/StopEditor.SectionLabel"
+                android:layout_marginTop="24dp"
+                android:text="@string/stop_section_location" />
+
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/btnStopLocation"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:text="@string/location_hint"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                app:icon="@drawable/ic_marker" />
+                android:layout_marginTop="10dp"
+                android:clickable="true"
+                android:focusable="true"
+                app:cardBackgroundColor="@color/stop_editor_card"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp"
+                android:foreground="?attr/selectableItemBackground">
 
-            <!-- Cesium 3D Globe Vorschau -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:background="@drawable/bg_icon_badge"
+                        android:gravity="center">
+
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:src="@drawable/ic_marker"
+                            app:tint="?attr/colorPrimary"
+                            android:contentDescription="@string/location_hint" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="14dp"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/stop_location_pick"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvStopCoordinates"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/no_location_selected"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="12sp"
+                            android:maxLines="1"
+                            android:ellipsize="end" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_chevron_down"
+                        android:rotation="-90"
+                        app:tint="?attr/colorOnSurfaceVariant"
+                        android:contentDescription="@string/location_hint" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Cesium-Vorschau -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardStopPreviewMap"
                 android:layout_width="match_parent"
-                android:layout_height="250dp"
-                android:layout_marginTop="8dp"
+                android:layout_height="220dp"
+                android:layout_marginTop="12dp"
                 android:visibility="gone"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="2dp">
+                app:cardBackgroundColor="@color/stop_editor_card"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
 
                 <android.webkit.WebView
                     android:id="@+id/stopCesiumWebView"
@@ -128,38 +290,110 @@
                     android:layout_height="match_parent" />
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- ============ Medien ============ -->
             <TextView
-                android:id="@+id/tvStopCoordinates"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:textAlignment="center"
-                android:textColor="?android:attr/textColorSecondary"
-                android:text="@string/no_location_selected" />
+                style="@style/StopEditor.SectionLabel"
+                android:layout_marginTop="24dp"
+                android:text="@string/stop_section_media" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvStopMedia"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp" />
+                android:layout_marginTop="10dp"
+                android:clipToPadding="false" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnConfirmStop"
-                android:layout_width="match_parent"
-                android:layout_height="60dp"
-                android:layout_marginTop="32dp"
-                android:text="@string/add_stop_confirm"
-                app:cornerRadius="16dp" />
+            <!-- ============ Notizen ============ -->
+            <TextView
+                style="@style/StopEditor.SectionLabel"
+                android:layout_marginTop="24dp"
+                android:text="@string/stop_section_notes" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnDeleteStop"
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="@string/delete_stop"
-                android:textColor="?attr/colorError"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:visibility="gone" />
+                android:layout_marginTop="10dp"
+                app:cardBackgroundColor="@color/stop_editor_card"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
 
+                <EditText
+                    android:id="@+id/inputStopNotes"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/notes_hint"
+                    android:background="@null"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textColorHint="#44FFFFFF"
+                    android:textSize="16sp"
+                    android:fontFamily="serif"
+                    android:gravity="top|start"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:minLines="4"
+                    android:padding="16dp"
+                    android:importantForAutofill="no" />
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <!-- Kopfzeile zuletzt vor dem Footer: liegt damit ueber dem Scroll-Inhalt -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:background="@drawable/bg_scrim_top">
+
+        <ImageButton
+            android:id="@+id/btnBackToTrip"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_icon_badge"
+            android:src="@drawable/ic_arrow_back"
+            android:contentDescription="@string/back"
+            app:tint="?attr/colorOnSurface" />
+    </LinearLayout>
+
+    <!-- Sticky Footer mit weichem Verlauf darueber -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="20dp"
+        android:background="@drawable/bg_scrim_bottom">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDeleteStop"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginBottom="4dp"
+            android:text="@string/delete_stop"
+            android:textColor="?attr/colorError"
+            android:visibility="gone"
+            app:icon="@drawable/ic_delete"
+            app:iconTint="?attr/colorError" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnConfirmStop"
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
+            android:text="@string/add_stop_confirm"
+            android:textAllCaps="false"
+            android:textSize="17sp"
+            android:fontFamily="serif-medium"
+            app:cornerRadius="18dp"
+            app:backgroundTint="?attr/colorPrimary"
+            android:textColor="?attr/colorOnPrimary"
+            app:elevation="0dp" />
+    </LinearLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

@@ -98,20 +98,23 @@ class TravelPartnerFragment : Fragment(R.layout.fragment_travel_partner) {
             }
 
             recycler.adapter = PartnerEntryAdapter(combined.sortedByDescending { it.second }) { target ->
+                // Eintrag/Trip im Dashboard-Detail oeffnen (frueher wurden die
+                // Argumente an den Feed uebergeben, der sie nie gelesen hat —
+                // der Tap landete einfach nur im Dashboard).
+                val openInFeed: (android.os.Bundle) -> Unit = { result ->
+                    parentFragmentManager.setFragmentResult(
+                        com.d_drostes_apps.placestracker.ui.feed.FeedFragment.RESULT_OPEN_DETAIL,
+                        result
+                    )
+                    requireActivity().findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNav)
+                        ?.selectedItemId = R.id.feedFragment
+                }
                 if (target.startsWith("entry:")) {
                     val id = target.removePrefix("entry:").toInt()
-                    val bundle = android.os.Bundle().apply { putInt("entryId", id) }
-                    val navBundle = android.os.Bundle().apply {
-                        putAll(bundle)
-                    }
-                    findNavController().navigate(R.id.feedFragment, navBundle)
+                    openInFeed(com.d_drostes_apps.placestracker.ui.feed.FeedFragment.resultForEntry(id))
                 } else if (target.startsWith("trip:")) {
                     val id = target.removePrefix("trip:").toInt()
-                    val bundle = android.os.Bundle().apply { putInt("tripId", id) }
-                    val navBundle = android.os.Bundle().apply {
-                        putAll(bundle)
-                    }
-                    findNavController().navigate(R.id.feedFragment, navBundle)
+                    openInFeed(com.d_drostes_apps.placestracker.ui.feed.FeedFragment.resultForTrip(id))
                 }
             }
 
