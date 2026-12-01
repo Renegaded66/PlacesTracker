@@ -18,6 +18,7 @@ import android.widget.ImageButton
 import androidx.activity.result.PickVisualMediaRequest
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.VisibleForTesting
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -97,6 +98,10 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 
     /** Cesium-Seite fertig geladen (onPageFinished)? Erst dann existiert window.zoomToPoint. */
     private var globePageReady = false
+
+    /** Nutzer hat ein Trip-Detail geoeffnet: Intro-Rotation darf (auch nachtraeglich) nicht laufen. */
+    @VisibleForTesting
+    internal var globeRotationStopped = false
 
     /** Zoom, der vor dem Fertigladen des Globus angefordert wurde — wird nach onPageFinished nachgeholt. */
     private var pendingGlobeZoom: (() -> Unit)? = null
@@ -983,7 +988,9 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 updateGlobeData()
                 // Kein Intro-Spin, wenn der Nutzer bereits auf ein Erlebnis/Trip geklickt
                 // hat — sonst kämpft die Rotation mit dem Zoom-Flug um die Kamera.
-                if (!hadPendingZoom) {
+                if (globeRotationStopped) {
+                    cesiumWebView.evaluateJavascript("javascript:if(window.stopGlobeRotation) window.stopGlobeRotation();", null)
+                } else if (!hadPendingZoom) {
                     cesiumWebView.evaluateJavascript("javascript:if(window.startIntroSpin) window.startIntroSpin();", null)
                 }
             }
@@ -1073,11 +1080,16 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
      * eines Trip-Stop-Details, wenn das Trip-Detail nicht mehr im Inline-Stack liegt).
      */
     fun navigateToTripDetail(tripId: Int) {
-        lastItems.find { it is FeedItem.TripItem && it.id == tripId }?.let { item ->
+        val item = lastItems.find { it is FeedItem.TripItem && it.id == tripId }
+        if (item != null) {
             // Ohne BackStack-Eintrag: das Trip-Detail ersetzt den Stop direkt.
             // Sonst würde der nächste Zurück-Klick den Stop wiederherstellen statt
             // zum Dashboard zu führen.
             navigateToDetail(item, addToBackStack = false)
+        } else {
+            // Trip (noch) nicht in der Feed-Liste (z. B. gerade angelegt):
+            // direkt aus der DB laden und oeffnen.
+            openTripDetailById(tripId)
         }
     }
 
@@ -1101,6 +1113,18 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     fun zoomGlobeTo(lat: Double, lon: Double) {
         if (::cesiumWebView.isInitialized) {
             dispatchGlobeZoom("javascript:if(window.zoomToPoint) window.zoomToPoint($lat, $lon, 0.35);")
+        }
+    }
+
+    /**
+     * Stoppt die Intro-/Auto-Rotation des Globus dauerhaft. Wird beim Oeffnen eines
+     * Trip-Details aufgerufen; solange Cesium noch laedt, verhindert das Flag
+     * zusaetzlich den Start des Spins in onPageFinished.
+     */
+    private fun stopGlobeRotation() {
+        globeRotationStopped = true
+        if (::cesiumWebView.isInitialized && globePageReady) {
+            cesiumWebView.evaluateJavascript("javascript:if(window.stopGlobeRotation) window.stopGlobeRotation();", null)
         }
     }
 
@@ -1154,6 +1178,12 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     }
 
     fun navigateToDetail(item: FeedItem, stopId: Int? = null, addToBackStack: Boolean = true) {
+        // Trip geoeffnet -> Weltkugel darf nicht weiter rotieren. Sonst dreht die
+        // Kamera gegen den Zoom-Flug zum Trip und der Nutzer kann die Route nicht ruhig ansehen.
+        if (item is FeedItem.TripItem) {
+            stopGlobeRotation()
+        }
+
         val fragment = when {
             stopId != null -> TripStopDetailFragment().apply {
                 arguments = Bundle().apply { putInt("stopId", stopId) }

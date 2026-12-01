@@ -443,4 +443,7 @@
     <string name="stop_label_date">Date</string>
     <string name="stop_label_time">Time</string>
     <string name="stop_location_pick">Choose location</string>
+
+    <!-- Stopp bearbeiten/loeschen -->
+    <string name="stop_deleted">Stop deleted</string>
 </resources>

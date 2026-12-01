@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import android.widget.ImageView
 import androidx.activity.OnBackPressedCallback
 import kotlin.math.roundToInt
@@ -49,6 +50,9 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
     private lateinit var tvFlag: TextView
     private lateinit var tvCountryName: TextView
 
+    /** true = im Dashboard-Sheet (Feed), false = eigenstaendige NavGraph-Dialog-Destination. */
+    private var isInlineMode = false
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -86,6 +90,7 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
         view.findViewById<ImageView>(R.id.ivGlobeHintIcon)?.setColorFilter(onSurfaceVariant)
         
         val isInline = parentFragment is FeedFragment
+        isInlineMode = isInline
         if (isInline) {
             // Keine eigene Karte: Der Globe oben im Dashboard zeigt den Stop
             toolbar.setNavigationIcon(R.drawable.ic_arrow_back)
@@ -127,6 +132,17 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
                         dismiss()
                     }
                 }
+            }
+        }
+
+        // Bearbeiten/Loeschen direkt in der Stopp-Ansicht (Icons oben rechts).
+        // inflateMenu VOR DetailChrome.tint, damit die Icons mitgetintet werden.
+        toolbar.inflateMenu(R.menu.menu_stop_detail)
+        toolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.action_edit -> { editStop(); true }
+                R.id.action_delete -> { confirmDeleteStop(); true }
+                else -> false
             }
         }
 
@@ -325,6 +341,55 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
         val firstLetter = Character.codePointAt(countryCode, 0) - 0x41 + 0x1F1E6
         val secondLetter = Character.codePointAt(countryCode, 1) - 0x41 + 0x1F1E6
         return String(Character.toChars(firstLetter)) + String(Character.toChars(secondLetter))
+    }
+
+    /**
+     * Oeffnet den Trip-Editor mit bereits vorausgefuelltem Stopp-Dialog
+     * (tripId + directAddStop + stopId) — dort wird gespeichert oder geloescht.
+     */
+    private fun editStop() {
+        val current = stop ?: return
+        val act = activity ?: return
+        val nav = (act.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+            as? androidx.navigation.fragment.NavHostFragment)?.navController ?: return
+        val bundle = Bundle().apply {
+            putInt("tripId", current.tripId)
+            putBoolean("directAddStop", true)
+            putInt("stopId", current.id)
+        }
+        dismiss()
+        nav.navigate(R.id.newTripFragment, bundle)
+    }
+
+    /** Loescht den Stopp nach Rueckfrage und kehrt zum Trip-Detail zurueck. */
+    private fun confirmDeleteStop() {
+        val current = stop ?: return
+        androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+            .setTitle(R.string.stop_delete_confirm_title)
+            .setMessage(R.string.stop_delete_confirm_msg)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                lifecycleScope.launch {
+                    tripDao?.deleteStop(current)
+                    if (!isAdded) return@launch
+                    Toast.makeText(requireContext(), R.string.stop_deleted, Toast.LENGTH_SHORT).show()
+                    if (isInlineMode) {
+                        // Zurueck ins (Inline-)Trip-Detail; dessen Room-Flow blendet
+                        // den geloeschten Stopp sofort aus.
+                        backToTripContext()
+                    } else {
+                        val act = activity
+                        val nav = (act?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment)
+                            as? androidx.navigation.fragment.NavHostFragment)?.navController
+                        dismiss()
+                        nav?.navigate(
+                            R.id.action_tripStopDetailFragment_to_tripDetailFragment,
+                            Bundle().apply { putInt("tripId", current.tripId) }
+                        )
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     /** Ort auf dem FEED-Globe anzeigen (Inline) — eigene Karte gibt es nicht mehr. */

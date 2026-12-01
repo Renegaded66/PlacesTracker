@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Aktionen der Stopp-Detailansicht. Icons werden von DetailChrome weiss
+     getintet (ueber dem Hero) und beim Scrollen auf die Surface-Farbe gesetzt. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_edit"
+        android:icon="@drawable/ic_edit"
+        android:title="@string/stop_editor_edit_headline"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_delete"
+        android:icon="@drawable/ic_delete"
+        android:title="@string/delete_stop"
+        app:showAsAction="never" />
+</menu>

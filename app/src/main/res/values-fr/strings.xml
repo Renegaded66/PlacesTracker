@@ -365,4 +365,7 @@
     <string name="stop_label_date">Date</string>
     <string name="stop_label_time">Heure</string>
     <string name="stop_location_pick">Choisir le lieu</string>
+
+    <!-- Stopp bearbeiten/loeschen -->
+    <string name="stop_deleted">Étape supprimée</string>
 </resources>

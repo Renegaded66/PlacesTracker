@@ -1111,9 +1111,23 @@ window.setFriendData = function(points, routes) {
         viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(10, 50, 14000000), duration: 1.5 });
     };
 
+    // Auto-Rotation des Globus: einmaliger Intro-Spin, danach langsames Drehen.
+    // window.stopGlobeRotation() beendet ihn sofort und dauerhaft — z. B. wenn
+    // der Nutzer ein Trip-Detail oeffnet, damit die Kamera nicht gegen den
+    // Zoom-Flug arbeitet.
+    let globeSpinOnTick = null;
+    let globeSpinCancelled = false;
+    window.stopGlobeRotation = function() {
+        globeSpinCancelled = true;
+        if (globeSpinOnTick) {
+            viewer.clock.onTick.removeEventListener(globeSpinOnTick);
+            globeSpinOnTick = null;
+        }
+    };
     window.startIntroSpin = function() {
         if (!window.Android || !window.Android.checkAndMarkSpun) return;
         if (window.Android.checkAndMarkSpun()) return;
+        if (globeSpinCancelled) return;
         let isAutoRotating = false; let isIntroSpinning = true; let introStartTime = 0; const introDuration = 2000; let previousEasedProgress = 0; const slowSpinSpeed = 0.0008;
         const onTickListener = function() {
             if (!isAutoRotating) return;
@@ -1123,9 +1137,13 @@ window.setFriendData = function(points, routes) {
                 else { let easedProgress = -(Math.cos(Math.PI * progress) - 1) / 2; viewer.camera.rotate(Cesium.Cartesian3.UNIT_Z, (easedProgress - previousEasedProgress) * (Math.PI * 2)); previousEasedProgress = easedProgress; }
             } else { viewer.camera.rotate(Cesium.Cartesian3.UNIT_Z, slowSpinSpeed); }
         };
+        globeSpinOnTick = onTickListener;
         viewer.clock.onTick.addEventListener(onTickListener);
-        const stopRotation = () => { isAutoRotating = false; viewer.clock.onTick.removeEventListener(onTickListener); viewer.camera.moveStart.removeEventListener(stopRotation); };
-        setTimeout(() => { introStartTime = Date.now(); isAutoRotating = true; viewer.camera.moveStart.addEventListener(stopRotation); const canvas = viewer.scene.canvas; canvas.addEventListener('mousedown', stopRotation, { passive: true }); canvas.addEventListener('touchstart', stopRotation, { passive: true }); canvas.addEventListener('wheel', stopRotation, { passive: true }); }, 1000);
+        const stopRotation = () => { isAutoRotating = false; window.stopGlobeRotation(); viewer.camera.moveStart.removeEventListener(stopRotation); };
+        setTimeout(() => {
+            if (globeSpinCancelled) return;
+            introStartTime = Date.now(); isAutoRotating = true; viewer.camera.moveStart.addEventListener(stopRotation); const canvas = viewer.scene.canvas; canvas.addEventListener('mousedown', stopRotation, { passive: true }); canvas.addEventListener('touchstart', stopRotation, { passive: true }); canvas.addEventListener('wheel', stopRotation, { passive: true });
+        }, 1000);
     };
 
     window.addEventListener("load",()=>{ document.getElementById("loader").style.display="none"; });

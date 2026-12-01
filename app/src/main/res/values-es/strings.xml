@@ -365,4 +365,7 @@
     <string name="stop_label_date">Fecha</string>
     <string name="stop_label_time">Hora</string>
     <string name="stop_location_pick">Elegir ubicación</string>
+
+    <!-- Stopp bearbeiten/loeschen -->
+    <string name="stop_deleted">Parada eliminada</string>
 </resources>

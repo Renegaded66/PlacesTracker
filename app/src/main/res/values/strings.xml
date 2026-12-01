@@ -449,4 +449,7 @@
     <string name="stop_label_date">Datum</string>
     <string name="stop_label_time">Uhrzeit</string>
     <string name="stop_location_pick">Standort wählen</string>
+
+    <!-- Stopp bearbeiten/loeschen -->
+    <string name="stop_deleted">Stopp gelöscht</string>
 </resources>
