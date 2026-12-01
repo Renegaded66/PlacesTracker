@@ -47,7 +47,6 @@ import com.d_drostes_apps.placestracker.ui.newentry.MediaAdapter
 import com.d_drostes_apps.placestracker.utils.GlobeUtils
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
-import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
