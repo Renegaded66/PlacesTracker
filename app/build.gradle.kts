@@ -49,6 +49,20 @@ android {
         resources.excludes.add("META-INF/io.netty.versions.properties")
         resources.excludes.add("META-INF/DEPENDENCIES")
     }
+
+    // Robolectric-UI-Tests gegen die GEMERGTEN Ressourcen/Manifest (nur so
+    // laesst sich FragmentScenario/EmptyFragmentActivity aufloesen).
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // /etc/passwd ist auf dieser Build-Maschine truncated ->
+                // Robolectric kann user.home nicht ableiten ("Couldn't create
+                // lock file ?/.robolectric-download-lock").
+                it.systemProperty("user.home", System.getProperty("user.home") ?: System.getenv("HOME") ?: "/root")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -63,6 +77,11 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.google.material)
     testImplementation(libs.junit)
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.1.5")
+    testImplementation("androidx.fragment:fragment-testing:1.6.2")
+    debugImplementation("androidx.fragment:fragment-testing-manifest:1.6.2")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

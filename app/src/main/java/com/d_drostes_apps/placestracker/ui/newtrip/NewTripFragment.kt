@@ -127,7 +127,9 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         toolbar.setNavigationOnClickListener { handleBackPressed() }
 
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveTrip)
-        val btnAddCover = view.findViewById<MaterialButton>(R.id.btnAddTripCover)
+        // btnAddTripCover ist im Layout ein LinearLayout (Icon + Label) — NICHT
+        // als MaterialButton casten, sonst ClassCastException beim Oeffnen.
+        val btnAddCover = view.findViewById<View>(R.id.btnAddTripCover)
         val ivCoverPreview = view.findViewById<ImageView>(R.id.ivTripCoverPreview)
 
         // rating + people (same behaviour as diary)
