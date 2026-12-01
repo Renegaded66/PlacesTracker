@@ -446,4 +446,8 @@
 
     <!-- Stopp bearbeiten/loeschen -->
     <string name="stop_deleted">Stop deleted</string>
+
+    <string name="action_loading">Loading…</string>
+
+    <string name="trip_not_found">Trip not found</string>
 </resources>

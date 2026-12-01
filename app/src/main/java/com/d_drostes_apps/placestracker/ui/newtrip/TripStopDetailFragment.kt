@@ -163,7 +163,13 @@ class TripStopDetailFragment : BottomSheetDialogFragment() {
 
         lifecycleScope.launch {
             val dbStop = tripDao.getStopById(stopId)
-            dbStop?.let {
+            if (dbStop == null) {
+                // Stopp wurde zwischenzeitlich geloescht -> Detail schliessen,
+                // statt eine leere Huelle stehen zu lassen.
+                if (isAdded) dismissAllowingStateLoss()
+                return@launch
+            }
+            dbStop.let {
                 stop = it
                 loadedTripId = it.tripId
                 tvTitle.text = it.title

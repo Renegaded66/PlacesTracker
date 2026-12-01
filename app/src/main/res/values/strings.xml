@@ -452,4 +452,8 @@
 
     <!-- Stopp bearbeiten/loeschen -->
     <string name="stop_deleted">Stopp gelöscht</string>
+
+    <string name="action_loading">Wird geladen …</string>
+
+    <string name="trip_not_found">Reise nicht gefunden</string>
 </resources>

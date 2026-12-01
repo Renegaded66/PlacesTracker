@@ -494,7 +494,13 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
         lifecycleScope.launch {
             val trip = tripDao.getTripById(tripId)
-            trip?.let { t ->
+            if (trip == null) {
+                // Reise wurde zwischenzeitlich geloescht -> Detail schliessen
+                // statt eine leere Huelle stehen zu lassen.
+                closeMissingTrip()
+                return@launch
+            }
+            trip.let { t ->
                 currentTrip = t
                 tvTitle.text = t.title
 
@@ -898,17 +904,44 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private fun startTrackingService() {
+        val currentContext = context ?: return
+        // Ohne Standortfreigabe darf der Foreground-Service nicht starten —
+        // requestLocationUpdates wuerde eine SecurityException ausloesen.
+        if (ContextCompat.checkSelfPermission(currentContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(currentContext, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            lifecycleScope.launch {
+                val app = activity?.application as? PlacesApplication ?: return@launch
+                app.database.tripDao().updateTrackingStatus(tripId, false)
+            }
+            return
+        }
         lifecycleScope.launch {
             val activity = activity ?: return@launch
             val app = (activity.application as PlacesApplication)
             app.database.tripDao().updateTrackingStatus(tripId, true)
-            val currentContext = context ?: return@launch
-            val intent = Intent(currentContext, TrackingService::class.java).apply {
+            val ctx = context ?: return@launch
+            val intent = Intent(ctx, TrackingService::class.java).apply {
                 action = TrackingService.ACTION_START_TRACKING
                 putExtra(TrackingService.EXTRA_TRIP_ID, tripId)
             }
-            currentContext.startForegroundService(intent)
+            ctx.startForegroundService(intent)
         }
+    }
+
+    /** Schliesst das Detail, wenn die Reise nicht (mehr) existiert. */
+    private fun closeMissingTrip() {
+        if (!isAdded) return
+        val feed = parentFragment as? FeedFragment
+        val close = {
+            if (isAdded) {
+                if (feed != null) feed.closeDetail() else findNavController().navigateUp()
+            }
+        }
+        // Nicht waehrend der laufenden Fragment-Transaktion schliessen — sonst
+        // wirft commitNow im Feed ("already executing transactions") und das
+        // leere Detail bleibt stehen. Deshalb auf den naechsten Looper-Tick legen.
+        val v = view
+        if (v != null) v.post(close) else close()
     }
 
     private fun setupCesiumWebView() {

@@ -138,6 +138,18 @@ class MainActivity : AppCompatActivity() {
                     app.database.tripDao().updateTrackingStatus(trip.id, false)
                     return@launch
                 }
+                // Ohne Standortfreigabe wuerde der Service mit einer SecurityException
+                // abstuerzen -> Status zuruecksetzen statt starten.
+                val granted = ContextCompat.checkSelfPermission(
+                    this@MainActivity, android.Manifest.permission.ACCESS_FINE_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity, android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    app.database.tripDao().updateTrackingStatus(trip.id, false)
+                    return@launch
+                }
                 val intent = Intent(this@MainActivity, TrackingService::class.java).apply {
                     action = TrackingService.ACTION_START_TRACKING
                     putExtra(TrackingService.EXTRA_TRIP_ID, trip.id)

@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -78,6 +79,9 @@ class StopDetailActionsTest {
         feed(activity).childFragmentManager.executePendingTransactions()
         return feed(activity).childFragmentManager.fragments.filterIsInstance<TripStopDetailFragment>().first()
     }
+
+    @Before
+    fun resetDatabase() = clearDatabase()
 
     @Test
     fun stopDetailShowsEditAndDeleteWithIcons() {

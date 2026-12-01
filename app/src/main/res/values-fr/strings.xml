@@ -368,4 +368,8 @@
 
     <!-- Stopp bearbeiten/loeschen -->
     <string name="stop_deleted">Étape supprimée</string>
+
+    <string name="action_loading">Chargement…</string>
+
+    <string name="trip_not_found">Voyage introuvable</string>
 </resources>

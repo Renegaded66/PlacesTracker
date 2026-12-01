@@ -368,4 +368,8 @@
 
     <!-- Stopp bearbeiten/loeschen -->
     <string name="stop_deleted">Parada eliminada</string>
+
+    <string name="action_loading">Cargando…</string>
+
+    <string name="trip_not_found">Viaje no encontrado</string>
 </resources>

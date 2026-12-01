@@ -1,5 +1,6 @@
 package com.d_drostes_apps.placestracker.service
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,12 +9,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.d_drostes_apps.placestracker.MainActivity
 import com.d_drostes_apps.placestracker.data.AppDatabase
 import com.d_drostes_apps.placestracker.data.TripLocation
@@ -43,22 +47,6 @@ class TrackingService : Service() {
         }
     }
 
-    /** Stoppt das Tracking automatisch, sobald das optionale Enddatum erreicht ist. Liefert true, wenn gestoppt wurde. */
-    private suspend fun checkTripEndDate(): Boolean {
-        if (currentTripId == -1) return false
-        val database = AppDatabase.getDatabase(applicationContext)
-        val trip = database.tripDao().getTripById(currentTripId) ?: return false
-        val now = System.currentTimeMillis()
-        if (trip.endDate != null && trip.endDate < now) {
-            database.tripDao().updateTrackingStatus(currentTripId, false)
-            stopLocationUpdates()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return true
-        }
-        return false
-    }
-
     override fun onCreate() {
         super.onCreate()
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
@@ -71,6 +59,13 @@ class TrackingService : Service() {
                 ACTION_START_TRACKING -> {
                     currentTripId = it.getIntExtra(EXTRA_TRIP_ID, -1)
                     if (currentTripId != -1) {
+                        // Ohne Standortfreigabe wirft requestLocationUpdates eine
+                        // SecurityException und reisst den Prozess mit. Stattdessen
+                        // Tracking sauber beenden und den Status zuruecksetzen.
+                        if (!hasLocationPermission()) {
+                            stopTrackingAndMarkInactive()
+                            return START_NOT_STICKY
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             startForeground(NOTIFICATION_ID, createNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
                         } else {
@@ -80,14 +75,17 @@ class TrackingService : Service() {
                     }
                 }
                 ACTION_STOP_TRACKING -> {
-                    stopLocationUpdates()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    stopTracking()
                 }
             }
         }
         return START_STICKY
     }
+
+    /** Grobe Freigabe reicht der Fused-Location-API; feine ist optional. */
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
@@ -106,25 +104,62 @@ class TrackingService : Service() {
         fusedLocationClient.removeLocationUpdates(locationCallback)
     }
 
-    private fun checkAndSaveLocation(location: Location) {
-        if (currentTripId == -1) return
-        
-        serviceScope.launch {
-            // Automatischer Stopp am Enddatum (Übergangs-Automation)
-            if (checkTripEndDate()) return@launch
+    /** Beendet den Foreground-Service (ohne DB-Aenderung). */
+    private fun stopTracking() {
+        stopLocationUpdates()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
+    /**
+     * Beendet das Tracking UND setzt isTrackingActive der Reise auf false —
+     * damit die App nicht dauerhaft einen "aktiven" Trip anzeigt, der gar nicht
+     * getrackt wird (fehlende Freigabe, geloeschte Reise, Enddatum erreicht).
+     */
+    private fun stopTrackingAndMarkInactive() {
+        val tripId = currentTripId
+        stopLocationUpdates()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (tripId == -1) {
+            stopSelf()
+            return
+        }
+        serviceScope.launch {
+            AppDatabase.getDatabase(applicationContext).tripDao().updateTrackingStatus(tripId, false)
+            stopSelf()
+        }
+    }
+
+    @VisibleForTesting
+    internal fun checkAndSaveLocation(location: Location) {
+        if (currentTripId == -1) return
+
+        serviceScope.launch {
             val database = AppDatabase.getDatabase(applicationContext)
             val tripDao = database.tripDao()
+
+            val trip = tripDao.getTripById(currentTripId)
+            if (trip == null) {
+                // Reise wurde geloescht -> Tracking darf nicht ewig weiterlaufen.
+                stopTrackingAndMarkInactive()
+                return@launch
+            }
+            // Automatischer Stopp am Enddatum (Uebergangs-Automation)
+            if (trip.endDate != null && trip.endDate < System.currentTimeMillis()) {
+                stopTrackingAndMarkInactive()
+                return@launch
+            }
+
             val lastLocation = tripDao.getLastLocationForTrip(currentTripId)
             val lastStop = tripDao.getStopsForTripSync(currentTripId).lastOrNull()
-            
+
             var lastLat: Double? = null
             var lastLon: Double? = null
-            
-            // We need to compare against the ABSOLUTE LATEST point (either a real stop or a mini-stop)
+
+            // Wir vergleichen gegen den ABSOLUT letzten Punkt (echter Stopp oder Location)
             val locTime = lastLocation?.timestamp ?: 0L
             val stopTime = lastStop?.date ?: 0L
-            
+
             if (locTime > stopTime && lastLocation != null) {
                 lastLat = lastLocation.latitude
                 lastLon = lastLocation.longitude
@@ -135,7 +170,7 @@ class TrackingService : Service() {
                     lastLon = coords[1].toDoubleOrNull()
                 }
             }
-            
+
             var shouldSave = true
             if (lastLat != null && lastLon != null) {
                 val results = FloatArray(1)

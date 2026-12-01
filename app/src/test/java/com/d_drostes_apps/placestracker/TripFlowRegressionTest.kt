@@ -18,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -59,6 +60,9 @@ class TripFlowRegressionTest {
         return host(activity).childFragmentManager.fragments.filterIsInstance<NewTripFragment>().first()
     }
 
+    @Before
+    fun resetDatabase() = clearDatabase()
+
     @Test
     fun preTrackingActivatesSwitch() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -83,7 +87,11 @@ class TripFlowRegressionTest {
                 editor.requireView().findViewById<EditText>(R.id.inputTripTitle).setText("Regression-Trip")
                 editor.requireView().findViewById<MaterialButton>(R.id.btnSaveTrip).performClick()
             }
-            idle()
+            awaitUntil {
+                var onFeed = false
+                scenario.onActivity { onFeed = host(it).navController.currentDestination?.id == R.id.feedFragment }
+                onFeed
+            }
 
             scenario.onActivity { activity ->
                 val nav = host(activity).navController

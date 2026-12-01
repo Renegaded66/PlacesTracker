@@ -79,6 +79,31 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
     private var isDirty: Boolean = false
         set(value) { field = value }
 
+    /** War die geladene Reise vor dem Bearbeiten aktiv getrackt? Nur dann darf
+     *  beim Speichern ohne Tracking der Service gestoppt werden. */
+    private var loadedTripWasTracking = false
+    private var switchTracking: SwitchMaterial? = null
+
+    /** true, sobald die Reise + ihre Stopps geladen sind (Save erst dann erlaubt). */
+    private var isTripLoadComplete = false
+
+    /** Unterdrueckt den Switch-Listener beim programmatischen Setzen (Laden). */
+    private var suppressSwitchListener = false
+
+    /** Fragt die Standortfreigabe an, wenn Live-Tracking aktiviert wird. */
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        switchTracking?.isChecked = granted
+        if (!granted) {
+            context?.let {
+                Toast.makeText(it, getString(R.string.err_location_permission), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private var currentMediaAdapter: MediaAdapter? = null
     private var currentMediaList: MutableList<String>? = null
 
@@ -133,6 +158,9 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         toolbar.setNavigationOnClickListener { handleBackPressed() }
 
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveTrip)
+        // Beim Bearbeiten erst speichern, wenn Reise + Stopps geladen sind
+        // (sonst wuerde der Save-Pfad die noch ungeladenen Stopps loeschen).
+        if (editingTripId != -1) btnSave.isEnabled = false
         // btnAddTripCover ist im Layout ein LinearLayout (Icon + Label) — NICHT
         // als MaterialButton casten, sonst ClassCastException beim Oeffnen.
         val btnAddCover = view.findViewById<View>(R.id.btnAddTripCover)
@@ -189,6 +217,22 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
 
         // Dirty-Erkennung: jede Nutzereingabe markiert den Editor als geändert
         setupDirtyTracking(inputTitle, inputNotes, switchAutoTrip)
+
+        // Live-Tracking braucht die Standortfreigabe. Wird der Schalter ohne
+        // Freigabe aktiviert, sofort nachfragen statt spaeter im Service eine
+        // SecurityException auszuloesen.
+        switchTracking = switchAutoTrip
+        switchAutoTrip.setOnCheckedChangeListener { _, checked ->
+            markDirty()
+            if (checked && !suppressSwitchListener && !hasLocationPermission()) {
+                locationPermissionLauncher.launch(
+                    arrayOf(
+                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }
+        }
 
         // System-Back abfangen, damit ungespeicherte Änderungen nicht still verloren gehen
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, object : androidx.activity.OnBackPressedCallback(true) {
@@ -275,10 +319,20 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         if (editingTripId != -1) {
             lifecycleScope.launch {
                 val trip = tripDao.getTripById(editingTripId)
-                trip?.let {
+                if (trip == null) {
+                    // Reise wurde zwischenzeitlich geloescht -> Editor schliessen
+                    // statt eine leere, nicht speicherbare Maske zu zeigen.
+                    Toast.makeText(requireContext(), R.string.trip_not_found, Toast.LENGTH_SHORT).show()
+                    findNavController().navigateUp()
+                    return@launch
+                }
+                trip.let {
                     inputTitle.setText(it.title)
                     inputNotes.setText(it.notes)
+                    loadedTripWasTracking = it.isTrackingActive
+                    suppressSwitchListener = true
                     switchAutoTrip.isChecked = it.isTrackingActive
+                    suppressSwitchListener = false
 
                     // Zeitraum laden (Start + optionales Ende)
                     tripStartDate.timeInMillis = it.date
@@ -319,6 +373,11 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
 
                     // Loading setzt via TextWatcher fälschlich isDirty → zurücksetzen
                     isDirty = false
+                    // Erst jetzt darf gespeichert werden — vor dem Laden wuerde
+                    // der Save-Pfad mit leeren/default Feldern arbeiten (Titel,
+                    // Stopps, Datum) und die Reise ueberschreiben.
+                    isTripLoadComplete = true
+                    view?.findViewById<MaterialButton>(R.id.btnSaveTrip)?.isEnabled = true
 
                     val directAddStop = arguments?.getBoolean("directAddStop") ?: false
                     if (directAddStop && editingTripId != -1) {
@@ -337,8 +396,13 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     }
                 }
             }
-        } else if (arguments?.getBoolean("directAddStop") ?: false) {
-            showAddStopDialog()
+        } else {
+            // Neuer Entwurf: Ueberreste abgebrochener Entwuerfe (tripId = -1)
+            // entfernen, damit sie nicht im naechsten Entwurf auftauchen.
+            lifecycleScope.launch { tripDao.deleteStopsForTrip(-1) }
+            if (arguments?.getBoolean("directAddStop") ?: false) {
+                showAddStopDialog()
+            }
         }
 
         btnAddCover.setOnClickListener { tripCoverPicker.launch("image/*") }
@@ -347,6 +411,12 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         btnSave.setOnClickListener {
             val title = inputTitle.text.toString()
             val notes = inputNotes.text.toString()
+            // Schutz: beim Bearbeiten nie speichern, bevor Stopps geladen sind —
+            // der Save-Pfad ersetzt alle Stopps und wuerde sie sonst loeschen.
+            if (editingTripId != -1 && !isTripLoadComplete) {
+                Toast.makeText(requireContext(), R.string.action_loading, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             if (title.isBlank()) {
                 // Inline-Feedback statt Toast: Shake + Haptik direkt am Feld
                 com.d_drostes_apps.placestracker.utils.Feedback.reject(inputTitle)
@@ -367,7 +437,14 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
             com.d_drostes_apps.placestracker.utils.Feedback.confirm(saveBtn ?: inputTitle)
 
             lifecycleScope.launch {
-                val isTrackingNow = switchAutoTrip.isChecked
+                // Ohne Standortfreigabe darf kein Tracking gestartet werden —
+                // der Service wuerde sonst mit einer SecurityException abstuerzen.
+                val wantsTracking = switchAutoTrip.isChecked
+                val canTrack = hasLocationPermission()
+                if (wantsTracking && !canTrack) {
+                    Toast.makeText(requireContext(), R.string.err_location_permission, Toast.LENGTH_LONG).show()
+                }
+                val isTrackingNow = wantsTracking && canTrack
                 // Übergangs-Automation: Tracking nur starten, wenn die Reise nicht schon vorbei ist
                 val trackingAllowed = tripEndDate == null || tripEndDate!! >= System.currentTimeMillis()
 
@@ -406,8 +483,10 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     } else {
                         requireContext().startService(intent)
                     }
-                } else if (editingTripId != -1) {
-                    // Stop service only if we were tracking this trip
+                } else if (editingTripId != -1 && loadedTripWasTracking) {
+                    // Nur stoppen, wenn DIESE Reise vorher getrackt wurde —
+                    // sonst wuerde das Speichern einer anderen Reise das laufende
+                    // Tracking eines dritten Trips beenden.
                     val intent = Intent(requireContext(), TrackingService::class.java).apply {
                         action = TrackingService.ACTION_STOP_TRACKING
                     }
@@ -415,12 +494,22 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     tripDao.updateTrackingStatus(finalTripId, false)
                 }
                 
-                if (editingTripId != -1) {
-                    tripDao.deleteStopsForTrip(editingTripId)
-                }
-
-                stops.forEach { stop ->
-                    tripDao.insertStop(stop.copy(id = 0, tripId = finalTripId))
+                // Stopps:
+                //  - Neue Reise: Entwurfs-Stopps (tripId = -1) als Kopien uebernehmen
+                //    und die Originale entfernen.
+                //  - Bestehende Reise: NICHTS loeschen/neu einfuegen. Stopps wurden
+                //    bereits mit der echten tripId angelegt bzw. geloescht — ein
+                //    Delete+Reinsert wuerde bei unvollstaendig geladener Liste
+                //    Stopps vernichten und alle IDs neu vergeben.
+                if (editingTripId == -1) {
+                    // Quelle der Wahrheit ist die DB: Entwurfs-Stopps koennen
+                    // schneller gespeichert sein als die In-Memory-Liste sie
+                    // nachzieht (z. B. Save direkt nach "Stopp hinzufuegen").
+                    val draftStops = tripDao.getStopsForTripSync(-1)
+                    draftStops.forEach { stop ->
+                        tripDao.insertStop(stop.copy(id = 0, tripId = finalTripId))
+                    }
+                    tripDao.deleteStopsForTrip(-1)
                 }
 
                 saveBtn?.let {
@@ -456,6 +545,13 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
 
     /** Zentraler_dirty-Flag: jede Nutzerinteraktion ruft das hier. */
     private fun markDirty() { isDirty = true }
+
+    /** Grobe ODER feine Freigabe — mehr braucht die Fused-Location-API nicht. */
+    private fun hasLocationPermission(): Boolean {
+        val ctx = context ?: return false
+        return ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
 
     private fun setupDirtyTracking(inputTitle: android.widget.EditText, inputNotes: android.widget.EditText, switchAutoTrip: SwitchMaterial) {
         inputTitle.addTextChangedListener(object : android.text.TextWatcher {
