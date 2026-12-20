@@ -26,13 +26,17 @@
             android:orientation="vertical"
             android:paddingBottom="32dp">
 
-            <!-- Hero-Galerie: full-bleed (startet HINTER Toolbar/Handle), unten abgerundet, 400dp -->
+            <!-- Hero-Galerie: full-bleed (startet HINTER Toolbar/Handle), unten abgerundet, 400dp.
+                 cardPreventCornerOverlap=false: sonst legt MaterialCardView rundum
+                 ~8dp Innenabstand an -> schwarzer Balken ueber/neben dem Foto. -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cvHeroMedia"
                 android:layout_width="match_parent"
                 android:layout_height="400dp"
                 android:clipChildren="true"
                 android:clipToPadding="true"
+                android:clipToOutline="true"
+                app:cardPreventCornerOverlap="false"
                 app:cardElevation="0dp"
                 app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.HeroBottom"
                 app:strokeWidth="0dp">

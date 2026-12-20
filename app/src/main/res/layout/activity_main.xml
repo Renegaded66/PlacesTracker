@@ -6,21 +6,24 @@
     android:layout_height="match_parent"
     android:background="?attr/colorSurface">
 
-    <!-- NavHost -->
+    <!-- NavHost: marginBottom wird in MainActivity an die echte Navbar-Hoehe
+         (80dp Leiste + System-Gestenbereich) angepasst. -->
     <androidx.fragment.app.FragmentContainerView
         android:id="@+id/nav_host_fragment"
         android:name="androidx.navigation.fragment.NavHostFragment"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="112dp"
+        android:layout_marginBottom="104dp"
         app:defaultNavHost="true"
         app:navGraph="@navigation/nav_graph" />
 
-    <!-- Bottom Navigation area: the bottom spacer is outside the actual nav items -->
+    <!-- Bottom Navigation: feste 80dp-Leiste + System-Inset als Padding.
+         Kein 112dp-Kasten mehr, damit die Labels nicht in einem zu kleinen
+         Innenbereich abgeschnitten werden. -->
     <FrameLayout
         android:id="@+id/bottomNavContainer"
         android:layout_width="match_parent"
-        android:layout_height="112dp"
+        android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="?attr/colorSurfaceContainer"
         android:elevation="16dp"
@@ -29,13 +32,13 @@
         <com.google.android.material.bottomnavigation.BottomNavigationView
             android:id="@+id/bottomNav"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="80dp"
             android:background="@android:color/transparent"
             android:clipChildren="false"
             android:clipToPadding="false"
             app:itemIconSize="24dp"
-            app:itemPaddingBottom="8dp"
-            app:itemPaddingTop="8dp"
+            app:itemPaddingBottom="10dp"
+            app:itemPaddingTop="10dp"
             app:labelVisibilityMode="labeled"
             app:menu="@menu/bottom_nav_menu"
             app:paddingBottomSystemWindowInsets="false" />

@@ -40,14 +40,29 @@ class MainActivity : AppCompatActivity() {
         navController = navHostFragment.navController
 
         val bottomNav = findViewById<BottomNavigationView>(R.id.bottomNav)
-        // Auf Edge-to-Edge-Geraeten die Navigationsleiste unten freihalten
+        // Auf Edge-to-Edge-Geraeten die Navigationsleiste unten freihalten.
+        // Wichtig: Die Insets hier konsumieren, sonst wendet die
+        // BottomNavigationView sie ein zweites Mal an und ihre Labels werden
+        // in einem zu niedrigen Bereich abgeschnitten.
         val bottomNavContainer = findViewById<View>(R.id.bottomNavContainer)
+        val navHostView = findViewById<View>(R.id.nav_host_fragment)
+        val navBarHeightPx = (80 * resources.displayMetrics.density).toInt()
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bottomNavContainer) { v, insets ->
             val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
             v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bottomInset)
-            insets
+            val lp = navHostView.layoutParams
+            if (lp is android.view.ViewGroup.MarginLayoutParams && lp.bottomMargin != navBarHeightPx + bottomInset) {
+                lp.bottomMargin = navBarHeightPx + bottomInset
+                navHostView.layoutParams = lp
+            }
+            return@setOnApplyWindowInsetsListener insets
         }
         androidx.core.view.ViewCompat.requestApplyInsets(bottomNavContainer)
+        // BottomNavigationView bekommt die System-Insets nicht noch einmal:
+        // sonst addiert sie eigenmaechtig Bottom-Padding und schneidet Labels ab.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bottomNav) { _, _ ->
+            androidx.core.view.WindowInsetsCompat.CONSUMED
+        }
         //    .setupWithNavController(navController)
         bottomNav.setOnItemSelectedListener { item ->
             val options = NavOptions.Builder()
