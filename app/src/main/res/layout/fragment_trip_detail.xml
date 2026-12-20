@@ -72,17 +72,10 @@
                 android:elevation="0dp"
                 app:elevation="0dp">
 
-                <com.google.android.material.bottomsheet.BottomSheetDragHandleView
-                    android:id="@+id/dragHandle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp" />
-
                 <com.google.android.material.appbar.MaterialToolbar
                     android:id="@+id/toolbarTrip"
                     android:layout_width="match_parent"
-                    android:layout_height="?attr/actionBarSize"
-                    android:layout_marginTop="4dp"
+                    android:layout_height="48dp"
                     app:navigationIcon="@drawable/ic_arrow_back"
                     app:title="@string/trip_details"
                     app:titleTextColor="?attr/colorOnSurface" />
@@ -141,7 +134,7 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
                         android:paddingHorizontal="16dp"
-                        android:paddingBottom="260dp">
+                        android:paddingBottom="140dp">
 
                         <!-- 🌄 Hero: großes Titelbild mit Scrim, Titel + Stats direkt drauf -->
                         <com.google.android.material.card.MaterialCardView
@@ -443,16 +436,14 @@
                     </LinearLayout>
                 </androidx.core.widget.NestedScrollView>
             </RelativeLayout>
+
+            <!-- Drag-Handle: schmal + mittig, liegt über der Toolbar (wie Entry-Detail) -->
+            <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+                android:id="@+id/dragHandle"
+                android:layout_width="64dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="4dp" />
         </androidx.coordinatorlayout.widget.CoordinatorLayout>
     </androidx.cardview.widget.CardView>
-
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fabEditTrip"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_margin="16dp"
-        android:src="@drawable/ic_edit"
-        android:contentDescription="@string/edit"
-        app:layout_anchor="@id/bottomSheetTrip"
-        app:layout_anchorGravity="top|end" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

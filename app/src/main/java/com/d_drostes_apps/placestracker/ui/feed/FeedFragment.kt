@@ -64,6 +64,8 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     companion object {
         /** Ergebnis-Key: eine Detailansicht soll im Dashboard geoeffnet werden. */
         const val RESULT_OPEN_DETAIL = "feed_open_detail"
+        /** Ergebnis-Key: offene Inline-Detailansicht schliessen (z. B. nach Loeschen). */
+        const val RESULT_CLOSE_DETAIL = "feed_close_detail"
         const val EXTRA_OPEN_TRIP = "openTripId"
         const val EXTRA_OPEN_ENTRY = "openEntryId"
         const val EXTRA_OPEN_STOP = "openStopId"
@@ -268,6 +270,17 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         // sichtbar (~60%), Liste unten. Runterziehen → COLLAPSED (88dp-Peek)
         // = Globe fast Vollbild (Rest-Streifen bleibt hochziehbar), hoch → EXPANDED.
         feedSheetBehavior.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+        // Auf Edge-to-Edge-Geraeten enden voll ausgezogene Sheets unterhalb der
+        // Statusleiste, statt die Kopfzeile dahinter zu schieben.
+        view.post {
+            try {
+                val topInset = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                    ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())?.top ?: 0
+                val baseOffset = (16 * resources.displayMetrics.density).toInt()
+                detailSheetBehavior?.expandedOffset = topInset + baseOffset
+                feedSheetBehavior.expandedOffset = topInset + baseOffset
+            } catch (_: Exception) {}
+        }
         // Initialer Sync: WebView-Höhe an die aktuelle Sheet-Kante koppeln, damit
         // der Globus von Anfang an im sichtbaren Bereich liegt.
         view.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
@@ -976,6 +989,29 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             }
             @JavascriptInterface
             fun checkAndMarkSpun(): Boolean = GlobeUtils.checkAndMarkSpun()
+
+            /** Stopp-Pin in der Trip-Detail-Route: Sheet auf Halbansicht + Liste dorthin scrollen. */
+            @JavascriptInterface
+            fun onTripStopClicked(stopId: String, tripId: String) {
+                activity?.runOnUiThread {
+                    val detail = childFragmentManager.findFragmentById(R.id.detailFragmentContainer) as? TripDetailFragment
+                    stopId.toIntOrNull()?.let { detail?.handleGlobeStopClick(it) }
+                }
+            }
+
+            /** "+ Stopp hinzufuegen"-Button an einem Mini-Stopp auf dem Globus. */
+            @JavascriptInterface
+            fun onAddStopForMiniStop(id: String, lat: Double, lon: Double, timestamp: String, tripId: String) {
+                activity?.runOnUiThread {
+                    openAddStopForMiniStop(
+                        locationId = id.toLongOrNull() ?: -1L,
+                        lat = lat,
+                        lon = lon,
+                        timestamp = timestamp.toLongOrNull() ?: System.currentTimeMillis(),
+                        tripId = tripId.toIntOrNull() ?: -1
+                    )
+                }
+            }
         }, "Android")
         cesiumWebView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -986,6 +1022,10 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 pendingGlobeZoom?.let { it() }
                 pendingGlobeZoom = null
                 updateGlobeData()
+                // Offenes Trip-Detail (inline) hat seine Route evtl. gesetzt, bevor
+                // Cesium fertig geladen war -> Route jetzt deterministisch nachziehen.
+                (childFragmentManager.findFragmentById(R.id.detailFragmentContainer) as? TripDetailFragment)
+                    ?.refreshGlobeRoute()
                 // Kein Intro-Spin, wenn der Nutzer bereits auf ein Erlebnis/Trip geklickt
                 // hat — sonst kämpft die Rotation mit dem Zoom-Flug um die Kamera.
                 if (globeRotationStopped) {
@@ -1141,6 +1181,46 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 bundle.containsKey(EXTRA_OPEN_ENTRY) -> openEntryDetailById(bundle.getInt(EXTRA_OPEN_ENTRY))
                 bundle.containsKey(EXTRA_OPEN_STOP) -> openStopDetailById(bundle.getInt(EXTRA_OPEN_STOP))
             }
+        }
+        parentFragmentManager.setFragmentResultListener(RESULT_CLOSE_DETAIL, viewLifecycleOwner) { _, _ ->
+            if (this::detailContainer.isInitialized && detailContainer.isVisible) closeDetail()
+        }
+    }
+
+    /** Trip-Detail-Sheet auf die halbseitige Ansicht heben (Globus oben, Reise unten). */
+    fun expandDetailToHalf() {
+        try {
+            detailSheetBehavior?.apply {
+                // Echte Halbansicht: obere Haelfte Globus, untere Haelfte Reise.
+                halfExpandedRatio = 0.5f
+                state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            }
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Vom Globus aus "+ Stopp hinzufuegen" an einem Mini-Stopp: Reise-Editor mit
+     * vorausgefuelltem Standort/Zeitpunkt oeffnen. Der Mini-Stopp wird erst beim
+     * Speichern in einen echten Stopp umgewandelt (Abbruch aendert nichts).
+     */
+    private fun openAddStopForMiniStop(locationId: Long, lat: Double, lon: Double, timestamp: Long, tripId: Int) {
+        if (!isAdded) return
+        val currentDetail = childFragmentManager.findFragmentById(R.id.detailFragmentContainer) as? TripDetailFragment
+        val targetTripId = if (tripId > 0) tripId else (currentDetail?.currentTripId() ?: -1)
+        if (targetTripId <= 0) return
+        val bundle = Bundle().apply {
+            putInt("tripId", targetTripId)
+            putFloat("preLat", lat.toFloat())
+            putFloat("preLon", lon.toFloat())
+            putLong("preTime", timestamp)
+            putLong("preLocationId", locationId)
+            putBoolean("directAddStop", true)
+        }
+        val nav = findNavController()
+        try {
+            nav.navigate(R.id.action_feedFragment_to_newTripFragment, bundle)
+        } catch (_: Exception) {
+            try { nav.navigate(R.id.newTripFragment, bundle) } catch (_: Exception) {}
         }
     }
 

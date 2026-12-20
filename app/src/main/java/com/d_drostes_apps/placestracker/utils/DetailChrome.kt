@@ -50,4 +50,19 @@ object DetailChrome {
             }
         }
     }
+
+    /**
+     * Vollbild-Detail (kein BottomSheet): Toolbar unterhalb der Statusleiste
+     * halten. Im Sheet-Modus uebernimmt der Sheet-Offset diese Aufgabe.
+     */
+    fun applyTopInset(rootView: View) {
+        val appBar = rootView.findViewById<AppBarLayout>(R.id.appBar) ?: return
+        val baseTop = appBar.paddingTop
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(appBar) { v, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
+            v.setPadding(v.paddingLeft, baseTop + top, v.paddingRight, v.paddingBottom)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(appBar)
+    }
 }

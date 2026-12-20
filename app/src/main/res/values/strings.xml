@@ -97,7 +97,7 @@
     <string name="share">Teilen</string>
     <string name="details">Details</string>
     <string name="stop_details">Stopp Details</string>
-    <string name="trip_details">Trip Details</string>
+    <string name="trip_details">Reise-Details</string>
     <string name="fullscreen">Vollbild</string>
     <string name="no_location_available">Kein Standort verfügbar</string>
     <string name="draft_badge">ENTWURF - Automatisch erkannt</string>
@@ -405,7 +405,7 @@
     <string name="trip_notes_hint">Beschreibung der Reise…</string>
     <string name="trip_save">Reise speichern</string>
     <string name="trip_header">Deine Reise</string>
-    <string name="stop_add">Station hinzufügen</string>
+    <string name="stop_add">Stopp hinzufügen</string>
     <string name="import_trip_title">Automatische Reise</string>
     <string name="import_trip_edit_title">Automatische Reise bearbeiten</string>
     <string name="import_confirm_msg">%1$d Bilder importieren und Stationen automatisch erstellen?</string>
@@ -456,4 +456,8 @@
     <string name="action_loading">Wird geladen …</string>
 
     <string name="trip_not_found">Reise nicht gefunden</string>
+    <string name="delete_trip">Reise löschen</string>
+    <string name="delete_experience">Erlebnis löschen</string>
+    <string name="add_stop_from_globe">Stopp hinzufügen</string>
+    <string name="default_stop_title">Stopp</string>
 </resources>

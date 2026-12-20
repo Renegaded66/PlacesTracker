@@ -235,6 +235,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             toolbar.setNavigationOnClickListener {
                 com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
             }
+            com.d_drostes_apps.placestracker.utils.DetailChrome.applyTopInset(view)
 
             // System-Zurück konsistent zum Pfeil: Vollbild-Trip-Detail → direkt zum Dashboard.
             // Gate: nur solange dieses Fragment die aktuelle Nav-Destination ist — das
@@ -272,6 +273,16 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         peekHeight = (120 * resources.displayMetrics.density).toInt()
                         isDraggable = true
                         state = BottomSheetBehavior.STATE_HALF_EXPANDED
+                    }
+                    // Auf Edge-to-Edge-Geraeten endet die ausgezogene Sheet-Kante
+                    // unterhalb der Statusleiste (statt dahinter).
+                    view.post {
+                        try {
+                            val topInset = androidx.core.view.ViewCompat.getRootWindowInsets(view)
+                                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())?.top ?: 0
+                            bottomSheetBehavior?.expandedOffset =
+                                topInset + (4 * resources.displayMetrics.density).toInt()
+                        } catch (_: Exception) {}
                     }
                 } catch (e: IllegalArgumentException) {}
             }
@@ -606,26 +617,11 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
                 val isShared = t.friendId != null
 
-                val fabEdit = view.findViewById<com.google.android.material.floatingactionbutton.FloatingActionButton>(R.id.fabEditTrip)
-                // Inline liegt der FAB ueber dem Sheet-Inhalt; im Inline-Modus
-                // uebernimmt die Toolbar (Bearbeiten-Icon) die Aktion.
-                fabEdit?.visibility = if (isInline) View.GONE else View.VISIBLE
-                fabEdit?.setOnClickListener {
-                    val bundle = Bundle().apply {
-                        putInt("tripId", tripId)
-                        putString("title", "Trip bearbeiten")
-                    }
-                    // ZUERST navigieren, DANN Inline-Detail schließen.
-                    // Vorher: closeDetail() entfernte das Fragment (remove().commit()),
-                    // danach war findNavController() nicht mehr verfügbar -> IllegalStateException-Crash.
-                    findNavController().navigate(R.id.newTripFragment, bundle)
-                    if (isInline) (parentFragment as? FeedFragment)?.closeDetail()
-                }
-
                 // Bearbeiten/Loeschen/Teilen sind AUCH im Dashboard-Inline-Detail
                 // erreichbar — vorher waren sie dort ausgeblendet, wodurch es
                 // ueberhaupt keinen Weg mehr gab, einen Trip zu bearbeiten/loeschen.
                 val onSurface = MaterialColors.getColor(toolbar, com.google.android.material.R.attr.colorOnSurface)
+                toolbar.overflowIcon?.mutate()?.setTint(onSurface)
                 toolbar.menu.findItem(R.id.action_edit)?.apply {
                     isVisible = true
                     setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
@@ -860,6 +856,88 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
         }
     }
 
+    /** Aktuelle Reise-ID (fuer die Inline-Globus-Bruecke im FeedFragment). */
+    fun currentTripId(): Int = tripId
+
+    /** Route nach erneutem Cesium-Laden (onPageFinished) still nachziehen. */
+    fun refreshGlobeRoute() {
+        if (isAdded) updateTripRoute(allStops, allLocations)
+    }
+
+    /**
+     * Stopp-Pin auf dem Globus angetippt: Detail-Sheet auf die halbseitige
+     * Ansicht heben (Globus oben, Reise unten) und die Stopp-Liste so scrollen,
+     * dass der gewaehlte Stopp sichtbar ist.
+     */
+    fun handleGlobeStopClick(stopId: Int) {
+        if (!isAdded) return
+        if (parentFragment is FeedFragment) {
+            (parentFragment as FeedFragment).expandDetailToHalf()
+        } else {
+            try {
+                bottomSheetBehavior?.apply {
+                    halfExpandedRatio = 0.5f
+                    state = BottomSheetBehavior.STATE_HALF_EXPANDED
+                }
+            } catch (_: Exception) {}
+        }
+        // Erst nach dem Settle der Sheet-Animation scrollen, damit die Zielhoehe steht.
+        view?.postDelayed({ scrollToStopId(stopId) }, 380L)
+    }
+
+    private fun scrollToStopId(stopId: Int, attempt: Int = 0) {
+        val adapter = tripAdapter ?: return
+        var targetPos = -1
+        for (i in 0 until adapter.itemCount) {
+            val item = adapter.getItemAt(i)
+            if (item is TripItem.Stop && item.stop.id == stopId) {
+                targetPos = i
+                break
+            }
+        }
+        if (targetPos < 0) return
+        rvStops.scrollToPosition(targetPos)
+        rvStops.post {
+            val child = rvStops.layoutManager?.findViewByPosition(targetPos)
+            if (child != null) {
+                val offset = (14 * resources.displayMetrics.density).toInt()
+                val y = (rvStops.top + child.top - offset).coerceAtLeast(0)
+                nestedScroll.smoothScrollTo(0, y)
+            } else if (attempt < 4) {
+                view?.postDelayed({ scrollToStopId(stopId, attempt + 1) }, 120L)
+            }
+        }
+    }
+
+    /**
+     * Vom Globus aus "+ Stopp hinzufuegen" an einem Mini-Stopp: Stopp-Editor mit
+     * vorausgefuelltem Standort und Zeitpunkt oeffnen. Gespeichert wird erst dort;
+     * ein Abbruch laesst den Mini-Stopp unveraendert.
+     */
+    private fun navigateToAddStopForMiniStop(locationId: Long, lat: Double, lon: Double, timestamp: Long, tripId: Int) {
+        if (!isAdded) return
+        val targetTripId = if (tripId > 0) tripId else this.tripId
+        if (targetTripId <= 0) return
+        val bundle = Bundle().apply {
+            putInt("tripId", targetTripId)
+            putFloat("preLat", lat.toFloat())
+            putFloat("preLon", lon.toFloat())
+            putLong("preTime", timestamp)
+            putLong("preLocationId", locationId)
+            putBoolean("directAddStop", true)
+        }
+        val destination = if (parentFragment is FeedFragment) {
+            R.id.action_feedFragment_to_newTripFragment
+        } else {
+            R.id.action_tripDetailFragment_to_newTripFragment
+        }
+        try {
+            findNavController().navigate(destination, bundle)
+        } catch (_: Exception) {
+            try { findNavController().navigate(R.id.newTripFragment, bundle) } catch (_: Exception) {}
+        }
+    }
+
     private fun toggleFullscreen() {
         isMapFullscreen = !isMapFullscreen
         val container = view?.findViewById<View>(R.id.mapContainer) ?: return
@@ -959,6 +1037,26 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
         class JsInterface {
             @JavascriptInterface
             fun checkAndMarkSpun(): Boolean = GlobeUtils.checkAndMarkSpun()
+
+            /** Stopp-Pin angetippt: Sheet halbseitig zeigen und Liste zum Stopp scrollen. */
+            @JavascriptInterface
+            fun onTripStopClicked(stopId: String, tripId: String) {
+                view?.post { stopId.toIntOrNull()?.let { handleGlobeStopClick(it) } }
+            }
+
+            /** "+ Stopp hinzufuegen"-Button an einem Mini-Stopp. */
+            @JavascriptInterface
+            fun onAddStopForMiniStop(id: String, lat: Double, lon: Double, timestamp: String, tripId: String) {
+                view?.post {
+                    navigateToAddStopForMiniStop(
+                        locationId = id.toLongOrNull() ?: -1L,
+                        lat = lat,
+                        lon = lon,
+                        timestamp = timestamp.toLongOrNull() ?: System.currentTimeMillis(),
+                        tripId = tripId.toIntOrNull() ?: this@TripDetailFragment.tripId
+                    )
+                }
+            }
         }
 
         mapboxWebView?.addJavascriptInterface(JsInterface(), "Android")
@@ -978,6 +1076,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     }
 
     private fun updateTripRoute(stops: List<TripStop>, locations: List<TripLocation>) {
+        if (!isAdded) return
         lifecycleScope.launch {
             val jsonArray = withContext(Dispatchers.Default) {
                 val array = JSONArray()
@@ -990,6 +1089,10 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                         is TripStop -> {
                             item.location?.split(",")?.let { coords ->
                                 if (coords.size == 2) {
+                                    point.put("id", item.id)
+                                    point.put("tripId", tripId)
+                                    point.put("title", item.title)
+                                    point.put("date", java.text.SimpleDateFormat("dd.MM.yy - HH:mm", Locale.getDefault()).format(Date(item.date)))
                                     point.put("lat", coords[0].toDouble())
                                     point.put("lon", coords[1].toDouble())
                                     val stopImg = item.coverImage ?: item.media.firstOrNull()
@@ -1001,6 +1104,11 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                             }
                         }
                         is TripLocation -> {
+                            point.put("id", item.id)
+                            point.put("tripId", tripId)
+                            point.put("timestamp", item.timestamp)
+                            point.put("title", getString(R.string.mini_stop))
+                            point.put("date", java.text.SimpleDateFormat("dd.MM.yy - HH:mm", Locale.getDefault()).format(Date(item.timestamp)))
                             point.put("lat", item.latitude)
                             point.put("lon", item.longitude)
                             point.put("isMini", true)

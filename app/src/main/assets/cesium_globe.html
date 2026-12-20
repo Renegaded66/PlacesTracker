@@ -77,13 +77,54 @@
             100% { opacity: 1; transform: scale(1); }
         }
         #custom-popup .nav-btn {
-            background: #BB86FC; color: black; border-radius: 8px; padding: 8px 0; text-align: center;
+            background: #FF7A45; color: #2B0E00; border-radius: 8px; padding: 8px 0; text-align: center;
             font-weight: bold; font-size: 14px; cursor: pointer; margin-top: 8px; display: flex;
             align-items: center; justify-content: center; gap: 4px;
             transition: transform 0.15s ease, box-shadow 0.15s ease;
         }
-        #custom-popup .nav-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(187,134,252,0.4); }
+        #custom-popup .nav-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,122,69,0.4); }
         #custom-popup .nav-btn:active { transform: scale(0.97); }
+
+        /* "+ Stopp hinzufuegen"-Button, der an einem Mini-Stopp aufpoppt */
+        #mini-stop-action {
+            position: absolute;
+            display: none;
+            z-index: 1002;
+            align-items: center;
+            gap: 7px;
+            padding: 9px 14px 9px 11px;
+            border-radius: 22px;
+            background: #FF7A45;
+            color: #2B0E00;
+            font: 700 14px/1.1 sans-serif;
+            white-space: nowrap;
+            cursor: pointer;
+            pointer-events: auto;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            border: 1px solid rgba(255,255,255,0.35);
+            box-shadow: 0 6px 18px rgba(0,0,0,0.5), 0 0 0 4px rgba(255,122,69,0.18);
+            transform: translateY(-50%) scale(0.55);
+            opacity: 0;
+            transform-origin: left center;
+            transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.16s ease-out;
+        }
+        #mini-stop-action.visible {
+            transform: translateY(-50%) scale(1);
+            opacity: 1;
+        }
+        #mini-stop-action:active { transform: translateY(-50%) scale(0.95); }
+        #mini-stop-action .plus {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: rgba(43,14,0,0.16);
+            font-size: 16px;
+            line-height: 1;
+        }
     </style>
 </head>
 <body>
@@ -97,6 +138,10 @@
     <div class="subtitle" id="popup-subtitle">Datum</div>
     <div class="images" id="popup-images"></div>
     <div class="nav-btn" onclick="navigateToDetail()">Details ansehen ➔</div>
+</div>
+
+<div id="mini-stop-action" onclick="addStopForMiniStop()">
+    <span class="plus">+</span><span>Stopp hinzufügen</span>
 </div>
 
 <script>
@@ -373,7 +418,9 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     let polylineEntities = [];
     let detailEntities = [];
     let activePopupEntity = null;
+    let activeMiniEntity = null;
     const popupEl = document.getElementById('custom-popup');
+    const miniStopActionEl = document.getElementById('mini-stop-action');
 
     // 🌟 Zustand für gleichbleibende Marker-Größen über alle Ansichten:
     // globeDataCache  = letzter Dashboard-Datensatz (deterministischer Wiederaufbau,
@@ -450,6 +497,65 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         }
     }
 
+    // -------- Mini-Stopp-Aktion ("+ Stopp hinzufuegen") --------
+    function positionMiniStopAction() {
+        if (!activeMiniEntity || !miniStopActionEl || miniStopActionEl.style.display === 'none') return;
+        try {
+            const pos = activeMiniEntity.position && activeMiniEntity.position.getValue(viewer.clock.currentTime);
+            if (!pos) { miniStopActionEl.classList.remove('visible'); return; }
+            const win = Cesium.SceneTransforms.wgs84ToWindowCoordinates(viewer.scene, pos);
+            if (!win) { miniStopActionEl.classList.remove('visible'); return; }
+            const bw = miniStopActionEl.offsetWidth || 168;
+            const bh = miniStopActionEl.offsetHeight || 38;
+            let left = win.x + 20;
+            if (left + bw > window.innerWidth - 8) left = win.x - bw - 20;
+            if (left < 8) left = 8;
+            let top = win.y;
+            if (top < bh) top = bh;
+            if (top > window.innerHeight - bh) top = window.innerHeight - bh;
+            miniStopActionEl.style.left = left + 'px';
+            miniStopActionEl.style.top = top + 'px';
+        } catch (e) {}
+    }
+
+    function showMiniStopAction(entity) {
+        if (!miniStopActionEl || !entity) return;
+        hidePopup();
+        activeMiniEntity = entity;
+        miniStopActionEl.style.display = 'flex';
+        positionMiniStopAction();
+        requestAnimationFrame(() => { miniStopActionEl.classList.add('visible'); });
+        viewer.scene.requestRender();
+    }
+
+    function hideMiniStopAction() {
+        if (!miniStopActionEl) return;
+        activeMiniEntity = null;
+        miniStopActionEl.classList.remove('visible');
+        setTimeout(() => {
+            if (!activeMiniEntity) miniStopActionEl.style.display = 'none';
+        }, 170);
+        viewer.scene.requestRender();
+    }
+
+    window.addStopForMiniStop = function() {
+        if (!activeMiniEntity) return;
+        const data = activeMiniEntity._itemData || {};
+        const id = data.id;
+        const lat = data.lat;
+        const lon = data.lon;
+        const timestamp = data.timestamp;
+        const tripId = data.tripId;
+        hideMiniStopAction();
+        if (window.Android && window.Android.onAddStopForMiniStop) {
+            try {
+                window.Android.onAddStopForMiniStop(
+                    String(id), Number(lat), Number(lon), String(timestamp), String(tripId)
+                );
+            } catch (e) {}
+        }
+    };
+
     viewer.scene.preRender.addEventListener(function() {
         if (activePopupEntity && activePopupEntity.position && popupEl.style.display === 'block') {
             const pos = activePopupEntity.position.getValue(viewer.clock.currentTime);
@@ -461,6 +567,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                 }
             }
         }
+        if (activeMiniEntity) positionMiniStopAction();
+    });
+
+    viewer.camera.moveStart.addEventListener(function() {
+        if (activeMiniEntity) hideMiniStopAction();
     });
 
     viewer.camera.moveEnd.addEventListener(function(){
@@ -483,6 +594,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         detailEntities.forEach(e => viewer.entities.remove(e));
         detailEntities = [];
         hidePopup();
+        hideMiniStopAction();
         viewer.scene.requestRender();
     }
 
@@ -765,8 +877,8 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                     addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#4CAF50", "#ffffff");
                 }
                 else if(item.type === "diary") {
-                    // 🌟 FIX 5: Tagebücher in Lila (#BB86FC)
-                    addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#BB86FC", "#ffffff");
+                    // Tagebuecher in der Markenfarbe (Rot-Orange)
+                    addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#FF7A45", "#ffffff");
                 }
                 else if(item.type === "trip") {
                     let coordinates = [];
@@ -852,7 +964,7 @@ window.setTripPath = function(data) {
                         }
                     });
 
-                    if(item.id) entity._customId = "stop_" + item.id;
+                    if(item.id !== undefined && item.id !== null) entity._customId = "tripstop_" + item.id;
 
                     entity._itemData = item;
 
@@ -887,15 +999,24 @@ window.setTripPath = function(data) {
 
                 } else {
 
-                    detailEntities.push(viewer.entities.add({
+                    // Mini-Stopp: weisser Punkt mit dunklem Rand, gut sichtbar und
+                    // als Tipp-Ziel fuer "+ Stopp hinzufuegen" ausreichend gross.
+                    const miniEntity = viewer.entities.add({
                         position: pos,
                         point: {
-                            pixelSize: 10,
-                            color: Cesium.Color.WHITE.withAlpha(0.8),
+                            pixelSize: 14,
+                            color: Cesium.Color.WHITE.withAlpha(0.95),
+                            outlineColor: Cesium.Color.fromCssColorString('#20242b').withAlpha(0.85),
+                            outlineWidth: 2,
                             heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
-                            disableDepthTestDistance: 0
+                            disableDepthTestDistance: Number.POSITIVE_INFINITY
                         }
-                    }));
+                    });
+                    if (item.id !== undefined && item.id !== null) {
+                        miniEntity._customId = "mini_" + item.id;
+                    }
+                    miniEntity._itemData = item;
+                    detailEntities.push(miniEntity);
                 }
                 prevPos = pos;
             }
@@ -970,12 +1091,30 @@ window.setFriendData = function(points, routes) {
         const picked = viewer.scene.pick(click.position);
 
         if(picked && picked.id && picked.id._customId && window.Android) {
-            if(picked.id._customId.startsWith("photo_")) {
-                window.Android.onMarkerClicked(picked.id._customId);
+            const customId = picked.id._customId;
+            if(customId.startsWith("photo_")) {
+                window.Android.onMarkerClicked(customId);
+                return;
+            }
+            // Trip-Detail-Route: Stopp-Pin -> Sheet halbseitig + Liste zum Stopp scrollen
+            if(customId.startsWith("tripstop_")) {
+                const stopId = customId.substring("tripstop_".length);
+                const data = picked.id._itemData || {};
+                hidePopup();
+                hideMiniStopAction();
+                if(window.Android.onTripStopClicked) {
+                    window.Android.onTripStopClicked(String(stopId), String(data.tripId || ""));
+                }
+                return;
+            }
+            // Trip-Detail-Route: Mini-Stopp -> animierter "+ Stopp hinzufuegen"-Button
+            if(customId.startsWith("mini_")) {
+                showMiniStopAction(picked.id);
                 return;
             }
 
             activePopupEntity = picked.id;
+            hideMiniStopAction();
             const data = activePopupEntity._itemData || {};
 
             document.getElementById('popup-title').innerText = data.title || "Ort markiert";
@@ -1015,6 +1154,7 @@ window.setFriendData = function(points, routes) {
         }
 
         hidePopup();
+        hideMiniStopAction();
 
         if(pickerMode){
 

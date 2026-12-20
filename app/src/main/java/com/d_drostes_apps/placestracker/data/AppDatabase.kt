@@ -9,7 +9,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 // 🌟 Schema geändert (BucketItem.folderName). Neue Migration nötig
-@Database(entities = [Entry::class, UserProfile::class, Trip::class, TripStop::class, TripLocation::class, Friend::class, BucketItem::class, WeatherCache::class], version = 51, exportSchema = false)
+@Database(entities = [Entry::class, UserProfile::class, Trip::class, TripStop::class, TripLocation::class, Friend::class, BucketItem::class, WeatherCache::class], version = 52, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun entryDao(): EntryDao
@@ -104,6 +104,16 @@ abstract fun weatherDao(): WeatherDao
             }
         }
 
+        // Migration 51 → 52: alter Standard-Akzent (Blau #66BBD9) auf das
+        // Marken-Rotorange (#FF7A45) umstellen. Eigene Farbwahl bleibt unberuehrt.
+        private val MIGRATION_51_52 = object : Migration(51, 52) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                try {
+                    db.execSQL("UPDATE user_profile SET themeColor = -34235 WHERE themeColor = -10044455")
+                } catch (_: Exception) {}
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -112,7 +122,7 @@ abstract fun weatherDao(): WeatherDao
                     "places_tracker_db"
                 )
                     // 🌟 FIX 3: MIGRATION_46_47 zum Builder hinzugefügt!
-                    .addMigrations(MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51)
+                    .addMigrations(MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51, MIGRATION_51_52)
                     .fallbackToDestructiveMigration(false)
                     .build()
                 INSTANCE = instance

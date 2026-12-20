@@ -263,7 +263,7 @@ class TripStopsAdapter(
 
         fun bind(item: TripItem.MiniStopExpand) {
             tvInfo.text = "${item.count} Stopps"
-            ivIcon.setImageResource(if (item.isExpanded) android.R.drawable.ic_menu_close_clear_cancel else android.R.drawable.ic_input_add)
+            ivIcon.setImageResource(if (item.isExpanded) R.drawable.ic_remove_circle else R.drawable.ic_add_circle)
             itemView.setOnClickListener { onToggleExpand(item.id) }
         }
     }

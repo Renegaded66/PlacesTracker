@@ -10,6 +10,7 @@
     android:background="?attr/colorSurface">
 
     <androidx.core.widget.NestedScrollView
+        android:id="@+id/stopEditorScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
@@ -339,6 +340,7 @@
 
     <!-- Kopfzeile zuletzt vor dem Footer: liegt damit ueber dem Scroll-Inhalt -->
     <LinearLayout
+        android:id="@+id/stopEditorHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"

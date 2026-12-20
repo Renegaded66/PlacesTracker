@@ -20,7 +20,7 @@
         <ImageView
             android:layout_width="24dp"
             android:layout_height="24dp"
-            android:src="@android:drawable/ic_menu_mylocation"
+            android:src="@drawable/ic_marker"
             android:contentDescription="@string/mini_stop"
             app:tint="?attr/colorPrimary" />
 
@@ -52,7 +52,7 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:padding="6dp"
-            android:src="@android:drawable/ic_menu_delete"
+            android:src="@drawable/ic_delete"
             android:contentDescription="@string/delete_mini_stop"
             android:background="?attr/selectableItemBackgroundBorderless"
             app:tint="?attr/colorError" />

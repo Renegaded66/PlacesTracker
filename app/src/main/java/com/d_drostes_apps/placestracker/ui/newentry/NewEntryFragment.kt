@@ -54,6 +54,7 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
     private var selectedCoverImage: String? = null
     private var editingEntryId: Int = -1
     private var isMapFullscreen = false
+    private var insetsTopPx: Int = 0
 
     private lateinit var tvDateDisplay: TextView
     private lateinit var tvTimeDisplay: TextView
@@ -125,6 +126,22 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
         btnBack.setOnClickListener {
             handleBackPressed()
         }
+
+        // Mehr Abstand zum oberen Bildschirmrand (Statusleiste / Notch einrechnen)
+        val contentView = view.findViewById<View>(R.id.newEntryContent)
+        val baseTop = (24 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            insetsTopPx = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
+            contentView.setPadding(
+                contentView.paddingLeft,
+                baseTop + insetsTopPx,
+                contentView.paddingRight,
+                contentView.paddingBottom
+            )
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
+        view.findViewById<View>(R.id.btnDeleteEntry).setOnClickListener { confirmDeleteEntry() }
         // Dirty-Erkennung: Änderungen im Entry-Editor tracken
         inputTitle.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -209,6 +226,7 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
                     mediaAdapter.notifyDataSetChanged()
 
                     btnSave.text = getString(R.string.action_save_changes)
+                    view?.findViewById<View>(R.id.btnDeleteEntry)?.visibility = View.VISIBLE
                     // Laden feuert die TextWatcher → Dirty-Flag zurücksetzen
                     isDirty = false
                 }
@@ -342,6 +360,32 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
         }
     }
 
+    /** Loescht das bearbeitete Erlebnis nach Bestaetigung und kehrt ins Dashboard zurueck. */
+    private fun confirmDeleteEntry() {
+        if (editingEntryId == -1) return
+        androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+            .setTitle(R.string.entry_delete_confirm_title)
+            .setMessage(R.string.entry_delete_confirm_msg)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                lifecycleScope.launch {
+                    val app = requireActivity().application as PlacesApplication
+                    val entry = app.database.entryDao().getEntryById(editingEntryId) ?: return@launch
+                    app.repository.delete(entry)
+                    isDirty = false
+                    parentFragmentManager.setFragmentResult(
+                        com.d_drostes_apps.placestracker.ui.feed.FeedFragment.RESULT_CLOSE_DETAIL,
+                        Bundle()
+                    )
+                    val nav = findNavController()
+                    if (!nav.popBackStack(R.id.feedFragment, false)) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     private fun toggleFullscreen(btn: ImageButton) {
         isMapFullscreen = !isMapFullscreen
         val nestedScrollView = view?.findViewById<NestedScrollView>(R.id.newEntryScrollView)
@@ -367,8 +411,13 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
                 linearLayout.getChildAt(i).visibility = View.VISIBLE
             }
             btnSave?.visibility = View.VISIBLE
-            val padding = (24 * resources.displayMetrics.density).toInt()
-            linearLayout.setPadding(padding, padding, padding, padding)
+            val density = resources.displayMetrics.density
+            linearLayout.setPadding(
+                (20 * density).toInt(),
+                (24 * density).toInt() + insetsTopPx,
+                (20 * density).toInt(),
+                0
+            )
             nestedScrollView?.isFillViewport = false
 
             val params = cardMap.layoutParams as LinearLayout.LayoutParams

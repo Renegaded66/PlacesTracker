@@ -3,6 +3,7 @@ package com.d_drostes_apps.placestracker
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -39,6 +40,14 @@ class MainActivity : AppCompatActivity() {
         navController = navHostFragment.navController
 
         val bottomNav = findViewById<BottomNavigationView>(R.id.bottomNav)
+        // Auf Edge-to-Edge-Geraeten die Navigationsleiste unten freihalten
+        val bottomNavContainer = findViewById<View>(R.id.bottomNavContainer)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(bottomNavContainer) { v, insets ->
+            val bottomInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, bottomInset)
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(bottomNavContainer)
         //    .setupWithNavController(navController)
         bottomNav.setOnItemSelectedListener { item ->
             val options = NavOptions.Builder()

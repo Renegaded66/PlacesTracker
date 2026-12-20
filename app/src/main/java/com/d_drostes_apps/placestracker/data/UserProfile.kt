@@ -15,7 +15,7 @@ data class UserProfile(
     val isAutoGalleryScanEnabled: Boolean = false,
     val autoGalleryScanDistance: Int = 20, // Distanz in km
     val isTimelineGalleryEnabled: Boolean = false,
-    val themeColor: Int = -10044455, // Standard-Lila (Material 3 standard)
+    val themeColor: Int = -34235, // Marken-Rotorange (#FF7A45)
     val isSyncEnabled: Boolean = false,
     val supabaseUserId: String? = null,
     val lastSyncTime: Long = 0

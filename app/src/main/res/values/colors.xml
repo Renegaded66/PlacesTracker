@@ -9,4 +9,31 @@
     <color name="white">#FFFFFFFF</color>
     <!-- Kartenflaeche der redigierten Editoren (Stopp-Editor u. a.) -->
     <color name="stop_editor_card">#FF1E1E1E</color>
+
+    <!-- Markenfarbe: warmes Rot-Orange wie im Sunset-Artwork und Live-Banner -->
+    <color name="brand_primary">#FFFF7A45</color>
+    <color name="brand_on_primary">#FF330E00</color>
+    <color name="brand_primary_container">#FF632B14</color>
+    <color name="brand_on_primary_container">#FFFFDBCF</color>
+    <color name="brand_secondary">#FFFFB59E</color>
+    <color name="brand_on_secondary">#FF561F0E</color>
+    <color name="brand_secondary_container">#FF743420</color>
+    <color name="brand_on_secondary_container">#FFFFDBCF</color>
+    <color name="brand_tertiary">#FFFFB77C</color>
+    <color name="brand_on_tertiary">#FF4A2800</color>
+    <color name="brand_tertiary_container">#FF6B3B00</color>
+    <color name="brand_on_tertiary_container">#FFFFDDBB</color>
+
+    <!-- Warme, neutrale Dunkelflaechen (bisher lila-getoente Material-3-Baseline) -->
+    <color name="brand_surface">#FF121212</color>
+    <color name="brand_on_surface">#FFEDE7E4</color>
+    <color name="brand_surface_variant">#FF2A2523</color>
+    <color name="brand_on_surface_variant">#FFD3C8C2</color>
+    <color name="brand_outline">#FF9C8F88</color>
+    <color name="brand_outline_variant">#FF4E433D</color>
+    <color name="brand_surface_container_lowest">#FF0D0C0C</color>
+    <color name="brand_surface_container_low">#FF1B1918</color>
+    <color name="brand_surface_container">#FF1F1C1B</color>
+    <color name="brand_surface_container_high">#FF2A2624</color>
+    <color name="brand_surface_container_highest">#FF35302D</color>
 </resources>

@@ -89,6 +89,7 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
             toolbar.setNavigationOnClickListener {
                 com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(findNavController())
             }
+            com.d_drostes_apps.placestracker.utils.DetailChrome.applyTopInset(view)
 
             // System-Zurück konsistent zum Pfeil: Vollbild-Detail → direkt zum Dashboard.
             // Gate: nur solange dieses Fragment die aktuelle Nav-Destination ist — ein
@@ -170,14 +171,10 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
         }
 
         toolbar.inflateMenu(R.menu.menu_entry_detail)
-        // Inline (im Dashboard-Sheet): Bearbeiten-Aktionen unsichtbar — der Stift
-        // gehört nicht in die Detail-Vorschau. Fullscreen behält alles.
-        if (isInline) {
-            toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
-            toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
-            toolbar.menu.findItem(R.id.action_share)?.isVisible = false
-            toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
-        }
+        // Aktionen (Stift + Teilen) sind auch in der Dashboard-Vorschau erreichbar;
+        // DetailChrome.tint lief vor inflateMenu und muss die Menü-Icons mitfaerben.
+        com.d_drostes_apps.placestracker.utils.DetailChrome.tint(toolbar, dark = false)
+        toolbar.overflowIcon?.mutate()?.setTint(android.graphics.Color.WHITE)
 
         lifecycleScope.launch {
             userDao.getUserProfile().collectLatest { profile ->
@@ -200,26 +197,19 @@ class EntryDetailFragment : Fragment(R.layout.fragment_entry_detail) {
                     cvNotes.visibility = View.GONE
                 }
 
-                // Hide edit if it's a shared entry, show add button instead
+                // Bearbeiten/Teilen nur fuer eigene Eintraege; fremde Eintraege
+                // lassen sich stattdessen in den eigenen Feed uebernehmen.
                 val isShared = e.friendId != null
-                toolbar.menu.findItem(R.id.action_edit)?.isVisible = !isShared
+                toolbar.menu.findItem(R.id.action_edit)?.apply {
+                    isVisible = !isShared
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                }
+                toolbar.menu.findItem(R.id.action_share)?.apply {
+                    isVisible = !isShared
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                }
                 toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = isShared
-
-                // Add share button to menu
-                toolbar.menu.add(0, R.id.action_share, 0, "Teilen").apply {
-                    setIcon(R.drawable.ic_share)
-                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-                    isVisible = !isShared // Only share own entries
-                }
-
-                // Inline (im Dashboard-Sheet): Bearbeiten-Aktionen ausblenden — der
-                // Stift gehört nicht in die Detail-Vorschau. Fullscreen behält alles.
-                if (parentFragment is FeedFragment) {
-                    toolbar.menu.findItem(R.id.action_edit)?.isVisible = false
-                    toolbar.menu.findItem(R.id.action_delete)?.isVisible = false
-                    toolbar.menu.findItem(R.id.action_share)?.isVisible = false
-                    toolbar.menu.findItem(R.id.action_add_shared)?.isVisible = false
-                }
+                toolbar.menu.findItem(R.id.action_delete)?.isVisible = !isShared
 
                 // Editorial-Datum: "Sonntag, 12. Mai 2024 · 14:30"
                 val dateOnly = SimpleDateFormat("EEEE, d. MMMM yyyy", Locale.getDefault())

@@ -36,7 +36,7 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
     private lateinit var etSyncUsername: TextInputEditText
     
     private var selectedLanguageCode: String = "de"
-    private var selectedColor: Int = -10044455 // Default
+    private var selectedColor: Int = -34235 // Marken-Rotorange (#FF7A45)
 
     private val languages by lazy {
         listOf(
@@ -49,7 +49,7 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
     }
 
     private val presetColors = listOf(
-        Color.parseColor("#6750A4"), // Purple (Default)
+        Color.parseColor("#FF7A45"), // Rot-Orange (Default)
         Color.parseColor("#B3261E"), // Red
         Color.parseColor("#2196F3"), // Blue
         Color.parseColor("#4CAF50"), // Green

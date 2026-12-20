@@ -157,6 +157,22 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         val toolbar = view.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbarNewTrip)
         toolbar.setNavigationOnClickListener { handleBackPressed() }
 
+        // Mehr Abstand zum oberen Bildschirmrand (Statusleiste / Notch einrechnen)
+        val appBarNewTrip = view.findViewById<View>(R.id.appBarNewTrip)
+        val baseAppBarTop = (16 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            val topInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
+            appBarNewTrip.setPadding(
+                appBarNewTrip.paddingLeft,
+                baseAppBarTop + topInset,
+                appBarNewTrip.paddingRight,
+                appBarNewTrip.paddingBottom
+            )
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
+        view.findViewById<View>(R.id.btnDeleteTrip).setOnClickListener { confirmDeleteTrip() }
+
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveTrip)
         // Beim Bearbeiten erst speichern, wenn Reise + Stopps geladen sind
         // (sonst wuerde der Save-Pfad die noch ungeladenen Stopps loeschen).
@@ -377,21 +393,32 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     // der Save-Pfad mit leeren/default Feldern arbeiten (Titel,
                     // Stopps, Datum) und die Reise ueberschreiben.
                     isTripLoadComplete = true
-                    view?.findViewById<MaterialButton>(R.id.btnSaveTrip)?.isEnabled = true
+                    view?.findViewById<MaterialButton>(R.id.btnSaveTrip)?.apply {
+                        isEnabled = true
+                        text = getString(R.string.action_save_changes)
+                    }
+                    view?.findViewById<View>(R.id.btnDeleteTrip)?.visibility = View.VISIBLE
 
                     val directAddStop = arguments?.getBoolean("directAddStop") ?: false
                     if (directAddStop && editingTripId != -1) {
                         val stopId = arguments?.getInt("stopId") ?: -1
                         if (stopId != -1) {
                             val stop = tripDao.getStopById(stopId)
-                            showAddStopDialog(stop)
+                            showAddStopDialog(stop, returnToTripOnCancel = true)
                         } else {
                             val preLat = arguments?.getFloat("preLat") ?: 0.0f
                             val preLon = arguments?.getFloat("preLon") ?: 0.0f
-                            val preTime = arguments?.getLong("preTime") ?: System.currentTimeMillis()
+                            val preTime = arguments?.getLong("preTime")?.takeIf { it > 0L } ?: System.currentTimeMillis()
                             val preLocationId = arguments?.getLong("preLocationId") ?: -1L
-                            
-                            showAddStopDialog(initialLat = preLat.toDouble(), initialLon = preLon.toDouble(), initialTime = preTime, miniStopIdToDelete = preLocationId)
+                            val hasCoords = preLocationId > 0L || preLat != 0.0f || preLon != 0.0f
+
+                            showAddStopDialog(
+                                initialLat = if (hasCoords) preLat.toDouble() else null,
+                                initialLon = if (hasCoords) preLon.toDouble() else null,
+                                initialTime = preTime,
+                                miniStopIdToDelete = preLocationId,
+                                returnToTripOnCancel = true
+                            )
                         }
                     }
                 }
@@ -614,10 +641,47 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         }
     }
 
+    /** Loescht die bearbeitete Reise nach Bestaetigung und kehrt ins Dashboard zurueck. */
+    private fun confirmDeleteTrip() {
+        if (editingTripId == -1) return
+        androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+            .setTitle(R.string.trip_delete_confirm_title)
+            .setMessage(R.string.trip_delete_confirm_msg)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                lifecycleScope.launch {
+                    val app = requireActivity().application as PlacesApplication
+                    val tripDao = app.database.tripDao()
+                    val trip = tripDao.getTripById(editingTripId)
+                    tripDao.deleteStopsForTrip(editingTripId)
+                    tripDao.deleteLocationsForTrip(editingTripId)
+                    trip?.let { tripDao.deleteTrip(it) }
+                    if (loadedTripWasTracking) {
+                        val intent = Intent(requireContext(), TrackingService::class.java).apply {
+                            action = TrackingService.ACTION_STOP_TRACKING
+                        }
+                        requireContext().stopService(intent)
+                    }
+                    isDirty = false
+                    parentFragmentManager.setFragmentResult(
+                        com.d_drostes_apps.placestracker.ui.feed.FeedFragment.RESULT_CLOSE_DETAIL,
+                        Bundle()
+                    )
+                    val nav = findNavController()
+                    if (!nav.popBackStack(R.id.feedFragment, false)) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
     private fun updateAdapterItems() {
         val items = mutableListOf<TripItem>()
 
-        items.add(TripItem.MiniStopExpand(stopsExpanded, stops.size, "stops"))
+        if (stops.isNotEmpty()) {
+            items.add(TripItem.MiniStopExpand(stopsExpanded, stops.size, "stops"))
+        }
 
         if (stopsExpanded) {
             stops.forEachIndexed { index, stop ->
@@ -668,12 +732,36 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         initialLat: Double? = null,
         initialLon: Double? = null,
         initialTime: Long? = null,
-        miniStopIdToDelete: Long = -1L
+        miniStopIdToDelete: Long = -1L,
+        returnToTripOnCancel: Boolean = false
     ) {
         val dialog = Dialog(requireContext(), R.style.Theme_PlacesTracker)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_add_trip_stop)
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+        // Stopp-Editor auf Edge-to-Edge-Geraeten unterhalb der Statusleiste halten
+        val editorScroll = dialog.findViewById<View>(R.id.stopEditorScroll)
+        val editorHeader = dialog.findViewById<View>(R.id.stopEditorHeader)
+        val baseScrollTop = (92 * resources.displayMetrics.density).toInt()
+        val baseHeaderTop = (10 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(dialog.findViewById(R.id.stopEditorRoot)) { _, insets ->
+            val topInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
+            editorScroll?.setPadding(
+                editorScroll.paddingLeft,
+                baseScrollTop + topInset,
+                editorScroll.paddingRight,
+                editorScroll.paddingBottom
+            )
+            editorHeader?.setPadding(
+                editorHeader.paddingLeft,
+                baseHeaderTop + topInset,
+                editorHeader.paddingRight,
+                editorHeader.paddingBottom
+            )
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(dialog.findViewById(R.id.stopEditorRoot))
 
         val inputStopTitle = dialog.findViewById<android.widget.EditText>(R.id.inputStopTitle)
         val inputStopNotes = dialog.findViewById<android.widget.EditText>(R.id.inputStopNotes)
@@ -704,6 +792,11 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
             selectedDate.timeInMillis = initialTime
             tvDate.text = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(initialTime)
             tvTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(initialTime)
+        }
+        // Mini-Stopp -> Stopp: sinnvoller Titel vorbelegt, damit Speichern direkt
+        // moeglich ist (Titel bleibt editierbar).
+        if (existingStop == null && miniStopIdToDelete != -1L) {
+            inputStopTitle.setText(getString(R.string.default_stop_title))
         }
 
         setupCesiumWebView(webView, selectedLocation ?: existingStop?.location) { lat, lon ->
@@ -745,6 +838,15 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         }
 
         btnBack.setOnClickListener { dialog.dismiss() }
+
+        var stopSaved = false
+        // Abbruch (Zurueck / Dialog schliessen): nichts aendern und sauber zum
+        // Reise-Detail zurueckkehren, statt im Reise-Editor haengen zu bleiben.
+        dialog.setOnDismissListener {
+            if (!stopSaved && returnToTripOnCancel && isAdded && editingTripId != -1 && !isDirty) {
+                returnToTripDetail(editingTripId)
+            }
+        }
 
         val mediaAdapter = MediaAdapter(
             tempMediaFiles, 
@@ -827,7 +929,10 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                         stops.addAll(dbStops)
                         updateAdapterItems()
                        // updateTripMap()
+                        val backToTrip = returnToTripOnCancel && editingTripId != -1 && !isDirty
+                        stopSaved = true
                         dialog.dismiss()
+                        if (backToTrip) returnToTripDetail(editingTripId)
                     }
                 }
                 .setNegativeButton(R.string.cancel, null)
@@ -879,6 +984,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                 // nach dem Speichern des Trips. Bei einem NEUEN Trip bleiben wir im
                 // Editor, sonst ginge die ungespeicherte Reise verloren.
                 val returnToDetail = editingTripId != -1 && !isDirty
+                stopSaved = true
                 dialog.dismiss()
 
                 Toast.makeText(requireContext(), getString(R.string.stop_saved), Toast.LENGTH_SHORT).show()

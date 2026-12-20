@@ -14,11 +14,24 @@
         android:paddingBottom="100dp">
 
         <LinearLayout
+            android:id="@+id/diaryContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="24dp"
+            android:paddingHorizontal="24dp"
+            android:paddingBottom="24dp"
+            android:paddingTop="24dp"
             android:animateLayoutChanges="true">
+
+            <ImageButton
+                android:id="@+id/btnBackDiary"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/back"
+                android:src="@drawable/ic_arrow_back"
+                app:tint="#FFFFFF"
+                android:layout_marginBottom="4dp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -28,12 +41,12 @@
                 android:textSize="34sp"
                 android:fontFamily="serif"
                 android:textStyle="bold"
-                android:layout_marginTop="16dp"/>
+                android:layout_marginTop="8dp"/>
 
             <View
                 android:layout_width="60dp"
                 android:layout_height="4dp"
-                android:background="#BB86FC"
+                android:background="?attr/colorPrimary"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="32dp"/>
 
@@ -75,7 +88,7 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:src="@drawable/ic_calendar"
-                            app:tint="#BB86FC"/>
+                            app:tint="?attr/colorPrimary"/>
                         <TextView
                             android:id="@+id/tvDiaryDate"
                             android:layout_width="wrap_content"
@@ -106,7 +119,7 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:src="@android:drawable/ic_menu_recent_history"
-                            app:tint="#BB86FC"/>
+                            app:tint="?attr/colorPrimary"/>
                         <TextView
                             android:id="@+id/tvDiaryTime"
                             android:layout_width="wrap_content"
@@ -203,7 +216,7 @@
                 app:boxCornerRadiusBottomEnd="12dp"
                 app:hintEnabled="false"
                 app:startIconDrawable="@drawable/ic_marker"
-                app:startIconTint="#BB86FC"
+                app:startIconTint="?attr/colorPrimary"
                 android:layout_marginBottom="32dp">
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/etDiaryLocation"
@@ -236,7 +249,7 @@
                 app:boxCornerRadiusBottomEnd="12dp"
                 app:hintEnabled="false"
                 app:startIconDrawable="@android:drawable/ic_menu_myplaces"
-                app:startIconTint="#BB86FC"
+                app:startIconTint="?attr/colorPrimary"
                 android:layout_marginBottom="16dp">
                 <AutoCompleteTextView
                     android:id="@+id/etDiaryPeople"
@@ -281,7 +294,19 @@
                 android:minLines="8"
                 android:padding="16dp"
                 android:lineSpacingExtra="4dp"
-                android:layout_marginBottom="40dp"/>
+                android:layout_marginBottom="24dp"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeleteDiary"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="24dp"
+                android:text="@string/delete_entry"
+                android:textColor="?attr/colorError"
+                android:visibility="gone"
+                app:icon="@drawable/ic_delete"
+                app:iconTint="?attr/colorError" />
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
@@ -297,8 +322,8 @@
         android:textSize="18sp"
         android:fontFamily="serif-medium"
         app:cornerRadius="16dp"
-        app:backgroundTint="#BB86FC"
-        android:textColor="#000000"
+        app:backgroundTint="?attr/colorPrimary"
+        android:textColor="?attr/colorOnPrimary"
         app:elevation="8dp"/>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

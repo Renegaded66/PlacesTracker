@@ -67,6 +67,24 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
         ratingBar = view.findViewById(R.id.ratingDiary)
         layoutAddImage = view.findViewById(R.id.layoutAddDiaryImage)
 
+        // Mehr Luft zum oberen Bildschirmrand (Statusleiste / Notch)
+        val diaryContent = view.findViewById<View>(R.id.diaryContent)
+        val baseTop = (24 * resources.displayMetrics.density).toInt()
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
+            val topInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).top
+            diaryContent.setPadding(
+                diaryContent.paddingLeft,
+                baseTop + topInset,
+                diaryContent.paddingRight,
+                diaryContent.paddingBottom
+            )
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(view)
+
+        view.findViewById<View>(R.id.btnBackDiary).setOnClickListener { handleBackPressed() }
+        view.findViewById<View>(R.id.btnDeleteDiary).setOnClickListener { confirmDeleteEntry() }
+
         if (editingEntryId != -1) {
             loadEntryData()
         } else {
@@ -161,10 +179,36 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
                 }
                 
                 view?.findViewById<Button>(R.id.btnSaveDiary)?.text = getString(R.string.action_save_changes)
+                view?.findViewById<View>(R.id.btnDeleteDiary)?.visibility = View.VISIBLE
                 // Laden feuert die TextWatcher → Dirty-Flag zurücksetzen
                 isDirty = false
             }
         }
+    }
+
+    private fun confirmDeleteEntry() {
+        if (editingEntryId == -1) return
+        androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
+            .setTitle(R.string.entry_delete_confirm_title)
+            .setMessage(R.string.entry_delete_confirm_msg)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                lifecycleScope.launch {
+                    val app = requireActivity().application as PlacesApplication
+                    val entry = app.database.entryDao().getEntryById(editingEntryId) ?: return@launch
+                    app.repository.delete(entry)
+                    isDirty = false
+                    parentFragmentManager.setFragmentResult(
+                        com.d_drostes_apps.placestracker.ui.feed.FeedFragment.RESULT_CLOSE_DETAIL,
+                        Bundle()
+                    )
+                    val nav = findNavController()
+                    if (!nav.popBackStack(R.id.feedFragment, false)) {
+                        com.d_drostes_apps.placestracker.utils.BackNavigation.toDashboard(nav)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun handleImageSelected(uri: Uri) {

@@ -9,16 +9,24 @@ class EntryRepository(private val entryDao: EntryDao, private val context: Conte
 
     suspend fun insert(entry: Entry) {
         entryDao.insert(entry)
-        SyncWorker.startImmediateSync(context)
+        triggerSync()
     }
 
     suspend fun update(entry: Entry) {
         entryDao.update(entry)
-        SyncWorker.startImmediateSync(context)
+        triggerSync()
     }
 
     suspend fun delete(entry: Entry) {
         entryDao.delete(entry)
-        SyncWorker.startImmediateSync(context)
+        triggerSync()
+    }
+
+    /** Sync-Anstoss darf nie das eigentliche Speichern/Loeschen abbrechen. */
+    private fun triggerSync() {
+        try {
+            SyncWorker.startImmediateSync(context)
+        } catch (_: Exception) {
+        }
     }
 }

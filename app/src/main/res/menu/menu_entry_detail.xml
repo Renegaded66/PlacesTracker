@@ -17,12 +17,12 @@
         android:title="@string/edit_entry"
         app:showAsAction="ifRoom" />
 
-    <!-- Teilen und Loeschen bewusst im Overflow: Loeschen soll nie ein Fehlgriff sein -->
+    <!-- Teilen steht neben dem Stift direkt in der Toolbar; Loeschen bleibt im Overflow -->
     <item
         android:id="@+id/action_share"
         android:icon="@drawable/ic_share"
         android:title="@string/share"
-        app:showAsAction="never" />
+        app:showAsAction="ifRoom" />
 
     <item
         android:id="@+id/action_delete"
