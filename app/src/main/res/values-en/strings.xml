@@ -450,4 +450,7 @@
     <string name="action_loading">Loading…</string>
 
     <string name="trip_not_found">Trip not found</string>
+    <string name="city_search_hint">Search city…</string>
+    <string name="city_search_no_results">No city found</string>
+    <string name="city_search_attribution">City data: GeoNames (CC BY 4.0)</string>
 </resources>

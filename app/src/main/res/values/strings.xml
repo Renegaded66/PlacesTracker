@@ -460,4 +460,7 @@
     <string name="delete_experience">Erlebnis löschen</string>
     <string name="add_stop_from_globe">Stopp hinzufügen</string>
     <string name="default_stop_title">Stopp</string>
+    <string name="city_search_hint">Stadt suchen…</string>
+    <string name="city_search_no_results">Keine Stadt gefunden</string>
+    <string name="city_search_attribution">Städtedaten: GeoNames (CC BY 4.0)</string>
 </resources>
