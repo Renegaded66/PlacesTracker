@@ -324,12 +324,12 @@ class NewDiaryEntryFragment : Fragment(R.layout.fragment_new_diary_entry) {
     }
 
     private fun showDatePicker() {
-        DatePickerDialog(requireContext(), { _, y, m, d ->
+        com.d_drostes_apps.placestracker.utils.DatePickerHelper.show(this, selectedDate, getString(R.string.date_picker_title)) { y, m, d ->
             selectedDate.set(Calendar.YEAR, y)
             selectedDate.set(Calendar.MONTH, m)
             selectedDate.set(Calendar.DAY_OF_MONTH, d)
             updateDateDisplay()
-        }, selectedDate.get(Calendar.YEAR), selectedDate.get(Calendar.MONTH), selectedDate.get(Calendar.DAY_OF_MONTH)).show()
+        }
     }
 
     private fun showTimePicker() {

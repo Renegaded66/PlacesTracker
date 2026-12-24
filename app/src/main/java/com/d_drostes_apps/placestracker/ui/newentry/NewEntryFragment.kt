@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -234,12 +235,12 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
         }
 
         view.findViewById<View>(R.id.cardDate).setOnClickListener {
-            DatePickerDialog(requireContext(), { _, y, m, d ->
+            com.d_drostes_apps.placestracker.utils.DatePickerHelper.show(this, selectedDate, getString(R.string.date_picker_title)) { y, m, d ->
                 selectedDate.set(Calendar.YEAR, y)
                 selectedDate.set(Calendar.MONTH, m)
                 selectedDate.set(Calendar.DAY_OF_MONTH, d)
                 updateDateDisplay()
-            }, selectedDate.get(Calendar.YEAR), selectedDate.get(Calendar.MONTH), selectedDate.get(Calendar.DAY_OF_MONTH)).show()
+            }
         }
 
         view.findViewById<View>(R.id.cardTime).setOnClickListener {
@@ -443,10 +444,26 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
         mapboxWebView.addJavascriptInterface(object {
             @JavascriptInterface
             fun checkAndMarkSpun(): Boolean = GlobeUtils.checkAndMarkSpun()
+
+            @JavascriptInterface
+            fun onLocationPicked(lat: Double, lon: Double) {
+                mapboxWebView.post { if (isAdded) updateLocation(lat, lon, fly = false) }
+            }
+
+            @JavascriptInterface
+            fun onMarkerClicked(id: String) {}
         }, "Android")
+        mapboxWebView.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+            }
+            false
+        }
         mapboxWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         mapboxWebView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                view?.evaluateJavascript("javascript:if(window.setEditorMode) window.setEditorMode(true); if(window.setPickerMode) window.setPickerMode(true);", null)
                 selectedLocation?.let { updateMapPreview() }
             }
         }
@@ -454,20 +471,20 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
         mapboxWebView.loadDataWithBaseURL("https://localhost/", html, "text/html", "UTF-8", null)
     }
 
-    private fun updateLocation(lat: Double, lon: Double) {
+    private fun updateLocation(lat: Double, lon: Double, fly: Boolean = true) {
         selectedLocation = lat to lon
         tvCoordinates.text = String.format(Locale.getDefault(), "Lat: %.4f, Lon: %.4f", lat, lon)
         cardMap.visibility = View.VISIBLE
-        updateMapPreview()
+        updateMapPreview(fly = fly)
     }
 
-    private fun updateMapPreview() {
+    private fun updateMapPreview(fly: Boolean = true) {
         lifecycleScope.launch {
             val base64 = withContext(Dispatchers.Default) {
                 GlobeUtils.getBase64Thumbnail(selectedCoverImage)
             }
             selectedLocation?.let {
-                mapboxWebView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${it.first}, ${it.second}, '${base64 ?: ""}');", null)
+                mapboxWebView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${it.first}, ${it.second}, '${base64 ?: ""}', $fly);", null)
             }
         }
     }
@@ -531,7 +548,7 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
     private fun setAsCover(path: String) {
         selectedCoverImage = path
         mediaAdapter.updateCoverImage(path)
-        updateMapPreview()
+        updateMapPreview(fly = false)
     }
 
     private fun removeMedia(path: String) {
@@ -539,7 +556,7 @@ class NewEntryFragment : Fragment(R.layout.fragment_new_entry) {
         if (selectedCoverImage == path) {
             selectedCoverImage = mediaFiles.firstOrNull()
             mediaAdapter.updateCoverImage(selectedCoverImage)
-            updateMapPreview()
+            updateMapPreview(fly = false)
         }
         mediaAdapter.notifyDataSetChanged()
     }

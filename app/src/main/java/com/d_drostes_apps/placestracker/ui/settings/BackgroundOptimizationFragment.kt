@@ -29,12 +29,24 @@ class BackgroundOptimizationFragment : Fragment(R.layout.fragment_background_opt
         val pm = requireContext().getSystemService(PowerManager::class.java)
         val ignoring = pm.isIgnoringBatteryOptimizations(requireContext().packageName)
 
+        val radius = 18 * resources.displayMetrics.density
+        statusText.setTextColor(android.graphics.Color.parseColor("#14201A"))
         if (ignoring) {
             statusText.text = getString(R.string.battery_optimization_disabled)
-            statusBox.setBackgroundColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_light))
+            statusBox.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(android.graphics.Color.parseColor("#C9F2D0"))
+                setStroke((1.5f * resources.displayMetrics.density).toInt(), android.graphics.Color.parseColor("#2E7D4F"))
+            }
         } else {
             statusText.text = getString(R.string.battery_optimization_enabled)
-            statusBox.setBackgroundColor(ContextCompat.getColor(requireContext(), android.R.color.holo_red_light))
+            statusBox.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setColor(android.graphics.Color.parseColor("#FFD2CC"))
+                setStroke((1.5f * resources.displayMetrics.density).toInt(), android.graphics.Color.parseColor("#B3261E"))
+            }
         }
 
         btnOpenSettings.setOnClickListener {

@@ -147,14 +147,14 @@ class TripPinTimelineView @JvmOverloads constructor(
                 gravity = android.view.Gravity.TOP
                 layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             }
-            row.addView(leftView, LinearLayout.LayoutParams(0, dp(218f).toInt(), 1f))
+            row.addView(leftView, LinearLayout.LayoutParams(0, dp(246f).toInt(), 1f))
             val rowItems = mutableListOf<TripItem>(TripItem.Stop(leftStop))
             if (rightStop != null && rightView != null) {
-                row.addView(rightView, LinearLayout.LayoutParams(0, dp(218f).toInt(), 1f))
+                row.addView(rightView, LinearLayout.LayoutParams(0, dp(246f).toInt(), 1f))
                 rowItems.add(TripItem.Stop(rightStop))
             } else {
                 // Einzelner Stopp bleibt in der linken Spalte (Rastertreu, Zickzack stimmt)
-                row.addView(View(context), LinearLayout.LayoutParams(0, dp(218f).toInt(), 1f))
+                row.addView(View(context), LinearLayout.LayoutParams(0, dp(246f).toInt(), 1f))
             }
             addView(row)
             blocks.add(Block(row, rowItems, true))
@@ -251,7 +251,7 @@ class TripPinTimelineView @JvmOverloads constructor(
                 setImageResource(R.drawable.ic_add)
                 contentDescription = context.getString(R.string.stop_add)
                 elevation = 5f * density
-                setPadding(dp(6f).toInt(), dp(6f).toInt(), dp(6f).toInt(), dp(6f).toInt())
+                setPadding(dp(5f).toInt(), dp(5f).toInt(), dp(5f).toInt(), dp(5f).toInt())
                 setOnClickListener {
                     val from = stopEntries.getOrNull(idx)?.stop
                     val to = stopEntries.getOrNull(idx + 1)?.stop
@@ -301,7 +301,7 @@ class TripPinTimelineView @JvmOverloads constructor(
             totalH += block.view.measuredHeight
             prevStopRow = block.isStopRow
         }
-        val btnSize = dp(30f).toInt()
+        val btnSize = dp(28f).toInt()
         plusButtons.forEach {
             it.measure(
                 MeasureSpec.makeMeasureSpec(btnSize, MeasureSpec.EXACTLY),
@@ -340,9 +340,9 @@ class TripPinTimelineView @JvmOverloads constructor(
                 val p0: PointF
                 val p1: PointF
                 if (sameRow) {
-                    val yMid = r1.top + dp(49f)
-                    p0 = PointF(r1.exactCenterX() + dp(46f), yMid)
-                    p1 = PointF(r2.exactCenterX() - dp(46f), yMid)
+                    val yMid = r1.top + dp(56f)
+                    p0 = PointF(r1.exactCenterX() + dp(56f), yMid)
+                    p1 = PointF(r2.exactCenterX() - dp(56f), yMid)
                     conn.points = buildSameRowPoints(p0, p1)
                 } else {
                     p0 = PointF(r1.exactCenterX(), r1.bottom.toFloat())
@@ -355,7 +355,7 @@ class TripPinTimelineView @JvmOverloads constructor(
         }
 
         // Plus-Buttons exakt auf dem Mittelpunkt der Verbindung (zentriert)
-        val btnSize = dp(30f).toInt()
+        val btnSize = dp(28f).toInt()
         plusButtons.forEachIndexed { i, btn ->
             val conn = connections.getOrNull(i)
             val midX = conn?.midX ?: (w / 2f)
@@ -414,26 +414,45 @@ class TripPinTimelineView @JvmOverloads constructor(
         super.dispatchDraw(canvas)
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
+    private var activeLineTouch = -1
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lastDownX = event.x
-                lastDownY = event.y
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                val moved = hypot((event.x - lastDownX).toDouble(), (event.y - lastDownY).toDouble())
-                if (moved < dp(24f)) {
-                    val hit = findConnectionAt(event.x, event.y)
+                // Plus-Buttons haben Vorrang (Kinder bekommen den Touch).
+                val onPlus = plusButtons.any { b ->
+                    ev.x >= b.left && ev.x <= b.right && ev.y >= b.top && ev.y <= b.bottom
+                }
+                if (!onPlus) {
+                    val hit = findConnectionAt(ev.x, ev.y)
                     if (hit >= 0) {
-                        val conn = connections[hit]
-                        performClick()
-                        listener?.onTransportClick(conn.to.id, conn.effectiveMode)
+                        activeLineTouch = hit
+                        lastDownX = ev.x
+                        lastDownY = ev.y
                         return true
                     }
                 }
             }
+            MotionEvent.ACTION_MOVE -> if (activeLineTouch >= 0) return true
+            MotionEvent.ACTION_UP -> if (activeLineTouch >= 0) {
+                val idx = activeLineTouch
+                activeLineTouch = -1
+                val moved = hypot((ev.x - lastDownX).toDouble(), (ev.y - lastDownY).toDouble())
+                if (moved < dp(28f)) {
+                    val conn = connections.getOrNull(idx)
+                    if (conn != null) {
+                        performClick()
+                        listener?.onTransportClick(conn.to.id, conn.effectiveMode)
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> activeLineTouch = -1
         }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
         return super.onTouchEvent(event)
     }
 

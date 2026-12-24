@@ -92,7 +92,7 @@ class LocationPickerDialog(
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                webView.evaluateJavascript("javascript:if(window.setPickerMode) window.setPickerMode(true);", null)
+                webView.evaluateJavascript("javascript:if(window.setEditorMode) window.setEditorMode(true); if(window.setPickerMode) window.setPickerMode(true);", null)
             }
         }
 
@@ -221,7 +221,7 @@ class LocationPickerDialog(
         selectedLon = lon
         coordText.text = label
             ?: String.format(java.util.Locale.getDefault(), "Lat: %.4f, Lon: %.4f", lat, lon)
-        webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '');", null)
+        webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '', false);", null)
     }
 
     override fun onStart() {

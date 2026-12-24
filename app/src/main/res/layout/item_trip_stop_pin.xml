@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="218dp"
+    android:layout_height="246dp"
     android:orientation="vertical"
     android:gravity="center_horizontal"
     android:paddingHorizontal="4dp"
@@ -13,7 +13,7 @@
          Verbindungslinien zwischen den Nadeln frei antippbar bleiben. -->
     <LinearLayout
         android:id="@+id/pinContent"
-        android:layout_width="128dp"
+        android:layout_width="124dp"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:gravity="center_horizontal"
@@ -22,8 +22,8 @@
         android:background="?attr/selectableItemBackgroundBorderless">
 
         <FrameLayout
-            android:layout_width="92dp"
-            android:layout_height="120dp">
+            android:layout_width="112dp"
+            android:layout_height="138dp">
 
             <com.d_drostes_apps.placestracker.ui.newtrip.StopPinView
                 android:id="@+id/ivStopPin"

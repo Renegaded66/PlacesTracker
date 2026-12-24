@@ -102,7 +102,7 @@ class TripPinTimelineTest {
         assertEquals(1, addedBetween)
 
         // Tipp auf die Verbindungslinie (nicht auf Nadel/Plus) oeffnet die Verkehrsmittel-Auswahl
-        val lineY = rects[0].top.toFloat() + 49f
+        val lineY = rects[0].top.toFloat() + 56f
         val now = android.os.SystemClock.uptimeMillis()
         val down = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, 300f, lineY, 0)
         val up = android.view.MotionEvent.obtain(now, now + 10, android.view.MotionEvent.ACTION_UP, 300f, lineY, 0)

@@ -285,10 +285,28 @@
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
 
-                <android.webkit.WebView
-                    android:id="@+id/stopCesiumWebView"
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
+                    android:layout_height="match_parent">
+
+                    <android.webkit.WebView
+                        android:id="@+id/stopCesiumWebView"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
+
+                    <TextView
+                        android:id="@+id/tvStopMapHint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|center_horizontal"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_map_hint"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="5dp"
+                        android:text="@string/map_tap_hint"
+                        android:textColor="#FFFFFF"
+                        android:textSize="11sp" />
+                </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- ============ Medien ============ -->
@@ -296,6 +314,14 @@
                 style="@style/StopEditor.SectionLabel"
                 android:layout_marginTop="24dp"
                 android:text="@string/stop_section_media" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/media_tap_hint"
+                android:textColor="#66FFFFFF"
+                android:textSize="12sp" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvStopMedia"

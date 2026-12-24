@@ -198,7 +198,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         updateEndDateDisplay()
 
         view.findViewById<View>(R.id.cardTripStartDate).setOnClickListener {
-            DatePickerDialog(requireContext(), { _, y, m, d ->
+            com.d_drostes_apps.placestracker.utils.DatePickerHelper.show(this, tripStartDate, getString(R.string.date_picker_title)) { y, m, d ->
                 tripStartDate.set(y, m, d)
                 updateStartDateDisplay()
                 markDirty()
@@ -207,7 +207,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     tripEndDate = tripStartDate.timeInMillis
                     updateEndDateDisplay()
                 }
-            }, tripStartDate.get(Calendar.YEAR), tripStartDate.get(Calendar.MONTH), tripStartDate.get(Calendar.DAY_OF_MONTH)).show()
+            }
         }
 
         view.findViewById<View>(R.id.cardTripEndDate).setOnClickListener {
@@ -218,12 +218,12 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                 .setTitle(getString(R.string.trip_end_title))
                 .setItems(options) { _, which ->
                     if (tripEndDate == null || which == 0) {
-                        DatePickerDialog(requireContext(), { _, y, m, d ->
+                        com.d_drostes_apps.placestracker.utils.DatePickerHelper.show(this, tripStartDate, getString(R.string.date_picker_title)) { y, m, d ->
                             val cal = Calendar.getInstance().apply { set(y, m, d, 23, 59, 59) }
                             tripEndDate = cal.timeInMillis
                             updateEndDateDisplay()
                             markDirty()
-                        }, tripStartDate.get(Calendar.YEAR), tripStartDate.get(Calendar.MONTH), tripStartDate.get(Calendar.DAY_OF_MONTH)).show()
+                        }
                     } else {
                         tripEndDate = null
                         updateEndDateDisplay()
@@ -869,7 +869,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
             tvCoords.text = String.format(Locale.getDefault(), "Lat: %.4f, Lon: %.4f", lat, lon)
             cardMap.visibility = View.VISIBLE
             val base64 = GlobeUtils.getBase64Thumbnail(selectedCoverImage)
-            webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}');", null)
+            webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}', false);", null)
         }
 
         webView.setOnTouchListener { v, event ->
@@ -927,7 +927,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     tvCoords.text = String.format(Locale.getDefault(), "Lat: %.4f, Lon: %.4f", lat, lon)
                     cardMap.visibility = View.VISIBLE
                     val base64 = GlobeUtils.getBase64Thumbnail(selectedCoverImage)
-                    webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}');", null)
+                    webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}', true);", null)
                 }, { date ->
                     selectedDate.time = date
                     tvDate.text = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(selectedDate.time)
@@ -951,10 +951,10 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         currentMediaAdapter = mediaAdapter
 
         fun pickDate() {
-            DatePickerDialog(requireContext(), { _, y, m, d ->
+            com.d_drostes_apps.placestracker.utils.DatePickerHelper.show(this, selectedDate, getString(R.string.date_picker_title)) { y, m, d ->
                 selectedDate.set(y, m, d)
                 tvDate.text = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(selectedDate.time)
-            }, selectedDate.get(Calendar.YEAR), selectedDate.get(Calendar.MONTH), selectedDate.get(Calendar.DAY_OF_MONTH)).show()
+            }
         }
         fun pickTime() {
             TimePickerDialog(requireContext(), { _, h, m ->
@@ -976,7 +976,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                 tvCoords.text = String.format(Locale.getDefault(), "Lat: %.4f, Lon: %.4f", lat, lon)
                 cardMap.visibility = View.VISIBLE
                 val base64 = GlobeUtils.getBase64Thumbnail(selectedCoverImage)
-                webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}');", null)
+                webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation($lat, $lon, '${base64 ?: ""}', true);", null)
             }.show(parentFragmentManager, "StopLocation")
         }
 
@@ -1083,6 +1083,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         }, "Android")
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                webView.evaluateJavascript("javascript:if(window.setEditorMode) window.setEditorMode(true);", null)
                 if (onLocationPicked != null) {
                     webView.evaluateJavascript("javascript:if(window.setPickerMode) window.setPickerMode(true);", null)
                 }

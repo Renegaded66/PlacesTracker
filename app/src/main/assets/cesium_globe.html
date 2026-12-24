@@ -325,6 +325,7 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     let characterEntity = null;
     let userLocation = null;
     let characterConfig = { visible: true, gender: 'male', size: 'medium' };
+    let editorMode = false;
 
     viewer.camera.changed.addEventListener(function () {
 
@@ -370,42 +371,26 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
     // ============================================================
 
     // ---- Maennchen ----
-    const CHARACTER_SIZES = { small: [48, 66], medium: [68, 93], large: [94, 128] };
+    const CHARACTER_SIZES = { small: [36, 48], medium: [52, 70], large: [72, 96] };
     const characterImageCache = {};
 
     function createCharacterImage(gender) {
         if (characterImageCache[gender]) return characterImageCache[gender];
         const c = document.createElement('canvas');
-        c.width = 220; c.height = 300;
+        c.width = 300; c.height = 380;
         const ctx = c.getContext('2d');
         const ink = '#1b1d22';
-        const skin = '#ffd3a3';
+        const skin = '#ffd7b0';
         const shirt = '#ff7a45';
         const female = gender === 'female';
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
 
-        function outline(fill, lw) {
+        function shape(fill, lw) {
             ctx.fillStyle = fill; ctx.fill();
-            ctx.lineWidth = lw || 9; ctx.strokeStyle = ink; ctx.lineJoin = 'round'; ctx.stroke();
+            ctx.lineWidth = lw || 10; ctx.strokeStyle = ink; ctx.stroke();
         }
-        function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
-
-        // weicher Bodenschatten
-        ctx.save(); ctx.beginPath(); ctx.ellipse(110, 283, 58, 12, 0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fill(); ctx.restore();
-
-        // Beine
-        if (!female) {
-            outlineRoundRect(84, 208, 17, 58, 8, '#2f5fbe', 8);
-            outlineRoundRect(119, 208, 17, 58, 8, '#2f5fbe', 8);
-        } else {
-            outlineRoundRect(88, 212, 14, 54, 7, skin, 8);
-            outlineRoundRect(118, 212, 14, 54, 7, skin, 8);
-        }
-        // Schuhe
-        outlineRoundRect(76, 260, 30, 18, 8, '#2b2e36', 8);
-        outlineRoundRect(114, 260, 30, 18, 8, '#2b2e36', 8);
-
-        function outlineRoundRect(x, y, w, h, r, fill, lw) {
+        function rr(x, y, w, h, r, fill, lw) {
             ctx.beginPath();
             ctx.moveTo(x + r, y);
             ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
@@ -413,103 +398,211 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
             ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
             ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
             ctx.closePath();
-            outline(fill, lw);
+            shape(fill, lw);
+        }
+        function circle(x, y, r, fill, lw) {
+            ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); shape(fill, lw);
+        }
+        function star(x, y, r, fill, lw, points) {
+            const n = points || 5;
+            ctx.beginPath();
+            for (let i = 0; i < n * 2; i++) {
+                const rad = (i % 2 === 0) ? r : r * 0.45;
+                const a = (i * Math.PI / n) - Math.PI / 2;
+                const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            shape(fill, lw || 5);
+        }
+        function limb(x1, y1, x2, y2, color, w) {
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+            ctx.strokeStyle = ink; ctx.lineWidth = w + 14; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+            ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
         }
 
-        // linker Arm (winkt nach unten)
-        ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(72, 140); ctx.lineTo(48, 185);
-        ctx.strokeStyle = ink; ctx.lineWidth = 24; ctx.stroke();
-        ctx.strokeStyle = skin; ctx.lineWidth = 14; ctx.stroke();
-        circle(46, 190, 10); outline(skin, 8);
+        // weicher Bodenschatten
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(150, 358, 74, 14, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.fill();
+        ctx.restore();
 
-        // rechter Arm (winkt)
-        ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(188, 98); ctx.lineTo(196, 70);
-        ctx.strokeStyle = ink; ctx.lineWidth = 24; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(188, 98);
-        ctx.strokeStyle = female ? '#e85d9e' : shirt; ctx.lineWidth = 14; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(188, 98); ctx.lineTo(196, 70);
-        ctx.strokeStyle = ink; ctx.lineWidth = 22; ctx.stroke();
-        ctx.strokeStyle = skin; ctx.lineWidth = 13; ctx.stroke();
-        circle(198, 64, 12); outline(skin, 8);
-        // Winke-Striche
-        ctx.strokeStyle = ink; ctx.lineWidth = 6; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(214, 48); ctx.lineTo(224, 38); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(206, 34); ctx.lineTo(210, 20); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(190, 36); ctx.lineTo(182, 24); ctx.stroke();
+        // Beine + Schuhe (leicht dynamisch, ein Fuss angehoben)
+        if (female) {
+            limb(132, 280, 124, 332, skin, 17);
+            limb(168, 280, 184, 326, skin, 17);
+            // weisse Sneaker mit rotem Detail
+            ctx.save(); ctx.translate(122, 338); ctx.rotate(-0.12);
+            rr(-19, -8, 40, 20, 9, '#fff7ef', 9);
+            ctx.beginPath(); ctx.moveTo(-14, 2); ctx.lineTo(14, 2);
+            ctx.strokeStyle = '#f06292'; ctx.lineWidth = 5; ctx.stroke();
+            ctx.restore();
+            ctx.save(); ctx.translate(190, 330); ctx.rotate(0.16);
+            rr(-18, -8, 38, 19, 9, '#fff7ef', 9);
+            ctx.beginPath(); ctx.moveTo(-13, 1); ctx.lineTo(13, 1);
+            ctx.strokeStyle = '#f06292'; ctx.lineWidth = 5; ctx.stroke();
+            ctx.restore();
+        } else {
+            limb(134, 282, 126, 334, skin, 17);
+            limb(166, 282, 182, 328, skin, 17);
+            // freche Sneaker in Orange/Weiss
+            ctx.save(); ctx.translate(124, 342); ctx.rotate(-0.10);
+            rr(-20, -8, 42, 21, 10, '#fff7ef', 9);
+            rr(-14, 0, 18, 9, 4, shirt, 5);
+            ctx.restore();
+            ctx.save(); ctx.translate(188, 332); ctx.rotate(0.18);
+            rr(-19, -8, 40, 20, 10, '#fff7ef', 9);
+            rr(-13, 0, 17, 9, 4, shirt, 5);
+            ctx.restore();
+        }
+
+        // linker Arm (Hand in die Huefte gestemmt)
+        limb(96, 198, 60, 244, skin, 16);
+        limb(60, 244, 86, 272, skin, 16);
+        circle(92, 274, 15, skin, 9);
+
+        // rechter Arm (winkt hoch)
+        limb(204, 192, 246, 146, skin, 16);
+        limb(246, 146, 252, 112, skin, 16);
+        circle(254, 100, 19, skin, 9);
+        // Finger-Andeutungen der winkenden Hand
+        ctx.strokeStyle = ink; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(244, 88); ctx.lineTo(248, 100); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(258, 84); ctx.lineTo(258, 98); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(270, 92); ctx.lineTo(264, 102); ctx.stroke();
 
         // Koerper
         if (female) {
+            // fruehliche Polka-Dot-Dress in Korallrosa
             ctx.beginPath();
-            ctx.moveTo(80, 122); ctx.lineTo(140, 122);
-            ctx.quadraticCurveTo(150, 165, 164, 226);
-            ctx.quadraticCurveTo(110, 248, 56, 226);
-            ctx.quadraticCurveTo(70, 165, 80, 122);
+            ctx.moveTo(112, 190);
+            ctx.quadraticCurveTo(150, 176, 188, 190);
+            ctx.quadraticCurveTo(198, 246, 222, 300);
+            ctx.quadraticCurveTo(150, 324, 78, 300);
+            ctx.quadraticCurveTo(102, 246, 112, 190);
             ctx.closePath();
-            outline('#e85d9e', 9);
-            // weisser Kragen + Guertel
-            ctx.beginPath(); ctx.moveTo(92, 126); ctx.lineTo(110, 148); ctx.lineTo(128, 126);
-            ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = ink; ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(78, 178); ctx.lineTo(144, 178);
-            ctx.strokeStyle = ink; ctx.lineWidth = 10; ctx.stroke();
+            shape('#f06292', 10);
+            // weisser Kragen
+            ctx.beginPath();
+            ctx.moveTo(124, 190); ctx.lineTo(150, 218); ctx.lineTo(176, 190);
+            ctx.closePath(); shape('#fff7ef', 7);
+            // Punkte
+            ctx.fillStyle = 'rgba(255,247,239,0.92)';
+            const dots = [[106,244],[140,238],[176,244],[128,282],[166,280],[198,266],[96,284],[150,300]];
+            dots.forEach(d => { ctx.beginPath(); ctx.arc(d[0], d[1], 5.5, 0, Math.PI * 2); ctx.fill(); });
+            // Guertel
+            ctx.beginPath(); ctx.moveTo(104, 232); ctx.quadraticCurveTo(150, 246, 198, 232);
+            ctx.strokeStyle = ink; ctx.lineWidth = 11; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(104, 232); ctx.quadraticCurveTo(150, 246, 198, 232);
             ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 6; ctx.stroke();
         } else {
-            outlineRoundRect(66, 120, 88, 92, 22, shirt, 9);
+            // Hoodie in Markenorange mit weissen Kordeln + Stern
+            rr(98, 186, 104, 108, 26, shirt, 10);
+            // Kapuze-Kragen
+            ctx.beginPath(); ctx.moveTo(120, 190); ctx.quadraticCurveTo(150, 210, 180, 190);
+            ctx.strokeStyle = ink; ctx.lineWidth = 13; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(120, 190); ctx.quadraticCurveTo(150, 210, 180, 190);
+            ctx.strokeStyle = '#ffc1a6'; ctx.lineWidth = 6; ctx.stroke();
+            // Kordeln
+            ctx.strokeStyle = '#fff7ef'; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(136, 204); ctx.lineTo(134, 238); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(164, 204); ctx.lineTo(166, 238); ctx.stroke();
+            // kleiner Stern auf der Brust
+            star(150, 254, 17, '#fff7ef', 5, 5);
             // Shorts
-            outlineRoundRect(68, 198, 84, 32, 12, '#2f5fbe', 9);
-            // weisser Bruststreifen
-            ctx.beginPath(); ctx.moveTo(88, 142); ctx.lineTo(132, 142);
-            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.stroke();
+            rr(102, 286, 96, 34, 14, '#2f5fbe', 10);
+            ctx.beginPath(); ctx.moveTo(150, 290); ctx.lineTo(150, 320);
+            ctx.strokeStyle = ink; ctx.lineWidth = 7; ctx.stroke();
         }
 
-        // Kopf
-        circle(110, 80, 47); outline(skin, 10);
+        // Kopf (gross und rund)
+        circle(94, 122, 14, skin, 9);
+        circle(206, 122, 14, skin, 9);
+        circle(150, 116, 66, skin, 11);
 
-        // Haare / Kappe
+        // Haare / Accessoires
         if (female) {
-            // lange Haare hinter dem Kopf
-            ctx.beginPath(); ctx.ellipse(66, 98, 24, 44, -0.25, 0, Math.PI * 2); outline('#5b3a29', 9);
-            ctx.beginPath(); ctx.ellipse(154, 98, 24, 44, 0.25, 0, Math.PI * 2); outline('#5b3a29', 9);
-            // Haarkappe oben
-            ctx.beginPath(); ctx.arc(110, 70, 48, Math.PI, 0); ctx.quadraticCurveTo(110, 40, 62, 70); ctx.closePath();
-            outline('#5b3a29', 9);
-            // Pony
-            ctx.beginPath(); ctx.moveTo(68, 64); ctx.quadraticCurveTo(110, 32, 152, 64);
-            ctx.strokeStyle = ink; ctx.lineWidth = 8; ctx.stroke();
-            // Schleife
-            circle(160, 46, 13); outline('#ff7a45', 7);
-            circle(176, 46, 13); outline('#ff7a45', 7);
-            circle(168, 46, 6); outline('#ffd166', 4);
+            // Haare hinten + zwei freche Zwillings-Dutts
+            circle(84, 78, 26, '#6b4226', 9);
+            circle(216, 78, 26, '#6b4226', 9);
+            ctx.beginPath();
+            ctx.moveTo(86, 106);
+            ctx.quadraticCurveTo(92, 38, 150, 40);
+            ctx.quadraticCurveTo(208, 38, 214, 106);
+            ctx.quadraticCurveTo(180, 74, 150, 74);
+            ctx.quadraticCurveTo(120, 74, 86, 106);
+            ctx.closePath(); shape('#6b4226', 10);
+            // frecher Pony
+            ctx.beginPath(); ctx.moveTo(96, 76); ctx.quadraticCurveTo(148, 50, 204, 78);
+            ctx.strokeStyle = ink; ctx.lineWidth = 9; ctx.stroke();
+            // Schleifen an den Dutts
+            circle(62, 64, 12, '#ffd166', 7);
+            circle(238, 64, 12, '#ffd166', 7);
+            // Bluemchen
+            circle(190, 60, 9, '#fff7ef', 6);
+            circle(190, 60, 4, '#ff7a45', 0);
         } else {
-            // coole Kappe
-            ctx.beginPath(); ctx.arc(110, 58, 48, Math.PI, 0); ctx.closePath();
-            outline('#ff7a45', 9);
-            // Schirm
-            ctx.beginPath(); ctx.ellipse(74, 60, 34, 11, -0.10, 0, Math.PI * 2);
-            outline('#ff9a6b', 8);
-            circle(110, 34, 8); outline('#ffffff', 5);
+            // wuschelige Haare + coole rueckwaerts Kappe
+            ctx.beginPath();
+            ctx.moveTo(88, 110);
+            ctx.quadraticCurveTo(78, 44, 150, 40);
+            ctx.quadraticCurveTo(222, 44, 212, 110);
+            ctx.quadraticCurveTo(180, 76, 150, 78);
+            ctx.quadraticCurveTo(120, 76, 88, 110);
+            ctx.closePath(); shape('#6b4226', 10);
+            // Kappe vorne
+            ctx.beginPath();
+            ctx.arc(150, 78, 62, Math.PI, 0);
+            ctx.quadraticCurveTo(150, 88, 88, 78);
+            ctx.closePath(); shape(shirt, 10);
+            // Schirm nach rechts
+            ctx.beginPath();
+            ctx.ellipse(196, 82, 40, 13, 0.12, 0, Math.PI * 2);
+            shape('#ff9a6b', 9);
+            // Cap-Button + kleines Blitz-Logo
+            circle(150, 30, 7, '#fff7ef', 5);
+            star(150, 62, 13, '#fff7ef', 4, 5);
         }
 
-        // Augen (comic)
-        circle(92, 82, 14); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = ink; ctx.stroke();
-        circle(128, 82, 14); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
-        circle(95, 84, 6); ctx.fillStyle = ink; ctx.fill();
-        circle(131, 84, 6); ctx.fill();
-        circle(97, 81, 2.2); ctx.fillStyle = '#ffffff'; ctx.fill();
-        circle(133, 81, 2.2); ctx.fill();
+        // Augen (gross, freundlich, mit Funkeln)
+        circle(118, 118, 23, '#ffffff', 7);
+        circle(182, 118, 23, '#ffffff', 7);
+        circle(123, 122, 9, ink, 0);
+        circle(187, 122, 9, ink, 0);
+        circle(127, 115, 4, '#ffffff', 0);
+        circle(191, 115, 4, '#ffffff', 0);
+        if (female) {
+            // Wimpern
+            ctx.strokeStyle = ink; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.moveTo(99, 103); ctx.lineTo(88, 95); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(201, 103); ctx.lineTo(212, 95); ctx.stroke();
+        }
 
         // Wangen
         ctx.fillStyle = 'rgba(255,120,110,0.55)';
-        ctx.beginPath(); ctx.ellipse(70, 104, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(150, 104, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(90, 148, 17, 11, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(210, 148, 17, 11, 0, 0, Math.PI * 2); ctx.fill();
 
-        // Laecheln
-        ctx.beginPath(); ctx.arc(110, 102, 22, 0.18 * Math.PI, 0.82 * Math.PI);
-        ctx.strokeStyle = ink; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.stroke();
+        // Nase
+        ctx.beginPath(); ctx.arc(150, 136, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.strokeStyle = ink; ctx.lineWidth = 6; ctx.stroke();
 
-        // kleine Nase
-        ctx.beginPath(); ctx.arc(110, 94, 5, 0.15 * Math.PI, 0.85 * Math.PI);
-        ctx.lineWidth = 5; ctx.stroke();
+        // Grosses Laecheln mit Zunge
+        ctx.beginPath();
+        ctx.moveTo(114, 156);
+        ctx.quadraticCurveTo(150, 190, 186, 156);
+        ctx.quadraticCurveTo(150, 166, 114, 156);
+        ctx.closePath();
+        shape('#7a2f2f', 8);
+        ctx.beginPath();
+        ctx.ellipse(150, 174, 15, 10, 0, 0, Math.PI * 2);
+        shape('#ff8a8a', 5);
+
+        // Funkel-Sterne um die winkende Hand
+        star(272, 60, 15, '#ffd166', 5, 5);
+        star(230, 66, 10, '#fff7ef', 4, 4);
+        star(284, 104, 9, '#ffd166', 4, 4);
 
         const url = c.toDataURL('image/png');
         characterImageCache[gender] = url;
@@ -545,10 +638,10 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                     heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
                     disableDepthTestDistance: Number.POSITIVE_INFINITY
                 },
-                show: characterConfig.visible
+                show: characterConfig.visible && !editorMode
             });
         }
-        if (!characterConfig.visible) {
+        if (!characterConfig.visible || editorMode) {
             characterEntity.show = false;
             viewer.scene.requestRender();
             return;
@@ -567,6 +660,25 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         characterConfig.gender = (gender === 'female') ? 'female' : 'male';
         characterConfig.size = (size === 'small' || size === 'large') ? size : 'medium';
         applyCharacter();
+    };
+
+    window.setEditorMode = function(enabled) {
+        editorMode = !!enabled;
+        try {
+            const ctrl = viewer.scene.screenSpaceCameraController;
+            ctrl.enableRotate = true;
+            ctrl.enableTranslate = true;
+            ctrl.enableZoom = true;
+            ctrl.enableTilt = !editorMode;
+            ctrl.enableLook = !editorMode;
+            ctrl.minimumZoomDistance = 60;
+            ctrl.inertiaSpin = 0.82;
+            ctrl.inertiaTranslate = 0.82;
+            viewer.scene.canvas.style.cursor = editorMode ? 'crosshair' : '';
+        } catch(e) {}
+        applyCharacter();
+        if (editorMode) { hidePopup(); hideMiniStopAction(); }
+        viewer.scene.requestRender();
     };
 
     window.setUserLocation = function(lat, lon) {
@@ -1218,32 +1330,119 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
         });
     }
 
-    window.setLocation = function(lat, lon) {
+    let locationPinCache = { key: '', url: '' };
+    let locationPinImageUrl = null;
 
-        if(lat === undefined || lon === undefined) return;
+    function renderLocationPinCanvas(photoImg) {
+        const c = document.createElement('canvas');
+        c.width = 150; c.height = 190;
+        const ctx = c.getContext('2d');
+        const ink = '#14161b';
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
 
+        // Bodenschatten
+        ctx.save();
+        ctx.beginPath(); ctx.ellipse(75, 176, 38, 9, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.30)'; ctx.fill();
+        ctx.restore();
+
+        // Nadel-Fuss (Teardrop)
+        const cx = 75, cy = 68, r = 52, tipY = 178;
+        const pin = new Path2D();
+        pin.moveTo(cx - r * 0.58, cy + r * 0.80);
+        pin.quadraticCurveTo(cx - r * 0.26, cy + r * 1.30, cx, tipY);
+        pin.quadraticCurveTo(cx + r * 0.26, cy + r * 1.30, cx + r * 0.58, cy + r * 0.80);
+        pin.closePath();
+
+        ctx.fillStyle = '#ff7a45'; ctx.fill(pin);
+        ctx.lineWidth = 9; ctx.strokeStyle = ink; ctx.stroke(pin);
+
+        // Kopf: Foto oder schicker Marker-Kern
+        ctx.save();
+        ctx.beginPath(); ctx.arc(cx, cy, r - 8, 0, Math.PI * 2); ctx.clip();
+        if (photoImg) {
+            const scale = Math.max((r * 2 - 16) / photoImg.width, (r * 2 - 16) / photoImg.height);
+            const dw = photoImg.width * scale, dh = photoImg.height * scale;
+            ctx.drawImage(photoImg, cx - dw / 2, cy - dh / 2, dw, dh);
+        } else {
+            ctx.fillStyle = '#fff7ef';
+            ctx.fillRect(0, 0, c.width, c.height);
+            // kleines oranges Herz/Stern-Zentrum
+            ctx.fillStyle = '#ff7a45';
+            ctx.beginPath(); ctx.arc(cx, cy, 19, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff7ef';
+            ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+
+        // weisser Ring + Tusche-Rand
+        ctx.beginPath(); ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
+        ctx.lineWidth = 8; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.lineWidth = 8; ctx.strokeStyle = ink; ctx.stroke();
+
+        // Comic-Glanzstrich
+        ctx.beginPath(); ctx.arc(cx, cy, r - 12, Math.PI * 1.12, Math.PI * 1.42);
+        ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.stroke();
+
+        return c.toDataURL('image/png');
+    }
+
+    function locationPinPlaceholder() {
+        if (!locationPinImageUrl) locationPinImageUrl = renderLocationPinCanvas(null);
+        return locationPinImageUrl;
+    }
+
+    window.setLocation = function(lat, lon, image, fly) {
+        if (lat === undefined || lon === undefined || lat === null || lon === null) return;
         const pos = Cesium.Cartesian3.fromDegrees(lon, lat);
 
-        if(locationMarker){
+        if (locationMarker) {
             viewer.entities.remove(locationMarker);
+            locationMarker = null;
         }
 
         locationMarker = viewer.entities.add({
             position: pos,
-            point:{
-                pixelSize:16,
-                color:Cesium.Color.YELLOW,
-                outlineColor:Cesium.Color.BLACK,
-                outlineWidth:3,
-                heightReference:Cesium.HeightReference.CLAMP_TO_GROUND,
-                disableDepthTestDistance:Number.POSITIVE_INFINITY
+            billboard: {
+                image: locationPinPlaceholder(),
+                width: 42,
+                height: 53,
+                verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
             }
         });
 
-        viewer.camera.flyTo({
-            destination: Cesium.Cartesian3.fromDegrees(lon, lat, 15000),
-            duration:1.2
-        });
+        if (image && image !== 'null' && image !== '') {
+            const cacheKey = image.length + '_' + image.slice(0, 48);
+            if (locationPinCache.key === cacheKey) {
+                locationMarker.billboard.image = locationPinCache.url;
+            } else {
+                const photo = new Image();
+                photo.onload = () => {
+                    try {
+                        const url = renderLocationPinCanvas(photo);
+                        locationPinImageUrl = url;
+                        locationPinCache = { key: cacheKey, url: url };
+                        if (locationMarker) locationMarker.billboard.image = url;
+                        viewer.scene.requestRender();
+                    } catch (e) {}
+                };
+                photo.src = image;
+            }
+        } else {
+            locationPinCache = { key: '', url: locationPinPlaceholder() };
+        }
+
+        if (fly !== false) {
+            viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(lon, lat, 15000),
+                duration: 1.2
+            });
+        }
+        viewer.scene.requestRender();
     };
 
     function addMarkerToSource(source, item, id, typeColor, borderColor = "#ffffff") {
@@ -1620,7 +1819,7 @@ window.setFriendData = function(points, routes) {
                 const lat = Cesium.Math.toDegrees(cartographic.latitude);
                 const lon = Cesium.Math.toDegrees(cartographic.longitude);
 
-                window.setLocation(lat, lon);
+                window.setLocation(lat, lon, '', false);
 
                 if(window.Android){
                     window.Android.onLocationPicked(lat, lon);
@@ -1629,6 +1828,23 @@ window.setFriendData = function(points, routes) {
 
         }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+    // Editor-Karten: Doppeltipp zoomt naeher an die Stelle (zusaetzlich zu Pinch/Drag)
+    handler.setInputAction(function(dbClick){
+        if (!editorMode) return;
+        try {
+            const ray = viewer.camera.getPickRay(dbClick.position);
+            const cartesian = ray ? viewer.scene.globe.pick(ray, viewer.scene) : null;
+            if (!cartesian) return;
+            const carto = Cesium.Cartographic.fromCartesian(cartesian);
+            const h = viewer.camera.positionCartographic.height || 0;
+            const newH = Math.max(300, h * 0.45);
+            viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude), newH),
+                duration: 0.45
+            });
+        } catch(e) {}
+    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 
     window.zoomToPoint = function(lat, lon){
         if (lat === undefined || lat === null || lon === undefined || lon === null) { window.resetGlobeView(); return; }

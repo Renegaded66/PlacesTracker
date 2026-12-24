@@ -113,7 +113,7 @@ class AutoDetectionSettingsFragment : Fragment(R.layout.fragment_auto_detection_
                 spinnerDistance.setText(it.autoGalleryScanDistance.toString(), false)
                 updateCoordsText()
                 if (selectedLat != null && selectedLon != null) {
-                    webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${selectedLat}, ${selectedLon});", null)
+                    webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${selectedLat}, ${selectedLon}, '', false);", null)
                 }
             }
         }
@@ -184,7 +184,7 @@ class AutoDetectionSettingsFragment : Fragment(R.layout.fragment_auto_detection_
                 updateCoordsText()
 
                 // Globus anweisen, dorthin zu fliegen und den Punkt zu setzen!
-                webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${location.latitude}, ${location.longitude});", null)
+                webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${location.latitude}, ${location.longitude}, '', false);", null)
             } else {
                 Toast.makeText(requireContext(), getString(R.string.err_gps), Toast.LENGTH_SHORT).show()
             }
@@ -243,9 +243,9 @@ class AutoDetectionSettingsFragment : Fragment(R.layout.fragment_auto_detection_
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                webView.evaluateJavascript("javascript:if(window.setPickerMode) window.setPickerMode(true);", null)
+                webView.evaluateJavascript("javascript:if(window.setEditorMode) window.setEditorMode(true); if(window.setPickerMode) window.setPickerMode(true);", null)
                 if (selectedLat != null && selectedLon != null) {
-                    webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${selectedLat}, ${selectedLon});", null)
+                    webView.evaluateJavascript("javascript:if(window.setLocation) window.setLocation(${selectedLat}, ${selectedLon}, '', false);", null)
                 }
             }
         }

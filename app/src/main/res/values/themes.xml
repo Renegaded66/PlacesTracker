@@ -55,9 +55,28 @@
         <item name="cornerSize">12dp</item>
     </style>
 
+    <!-- Standard-AlertDialogs: eigene dunkle Oberflaeche statt transparentem
+         Fenster (vorher sah man nur die Elemente ohne Popup-Hintergrund). -->
     <style name="CustomAlertDialog" parent="Theme.Material3.Dark.Dialog">
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowElevation">8dp</item>
+        <item name="colorSurface">@color/brand_surface_container_high</item>
+        <item name="colorOnSurface">@color/brand_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/brand_on_surface_variant</item>
+        <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorOnPrimary">@color/brand_on_primary</item>
+        <item name="android:textColorPrimary">@color/brand_on_surface</item>
+        <item name="android:textColorSecondary">@color/brand_on_surface_variant</item>
+        <item name="android:windowElevation">12dp</item>
+    </style>
+
+    <!-- MaterialDatePicker im Brand-Dark-Look -->
+    <style name="ThemeOverlay.PlacesTracker.DatePicker" parent="ThemeOverlay.Material3.MaterialCalendar">
+        <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorOnPrimary">@color/brand_on_primary</item>
+        <item name="colorSurface">@color/brand_surface_container_high</item>
+        <item name="colorOnSurface">@color/brand_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/brand_on_surface_variant</item>
+        <item name="colorSurfaceVariant">@color/brand_surface_variant</item>
+        <item name="colorOutline">@color/brand_outline</item>
     </style>
 
     <!-- Sektionslabel im Stopp-Editor: ruhig, klein, gesperrt -->

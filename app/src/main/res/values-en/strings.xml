@@ -472,4 +472,8 @@
     <string name="live_tracking_pill">Live tracking active</string>
     <string name="live_tracking_card_banner">LIVE · Recording in progress</string>
 
+    <string name="date_picker_title">Choose date</string>
+    <string name="media_tap_hint">Tap a photo for more actions</string>
+    <string name="map_tap_hint">Tap the map to set the location · drag &amp; zoom</string>
+
 </resources>
