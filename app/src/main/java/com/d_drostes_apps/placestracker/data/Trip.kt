@@ -12,6 +12,7 @@ data class Trip(
     val title: String,
     val date: Long,
     val endDate: Long? = null,
+    val defaultTransportMode: String? = null,
     val notes: String? = null,
     val coverImage: String? = null,
     val isTrackingActive: Boolean = false,

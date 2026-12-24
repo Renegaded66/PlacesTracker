@@ -13,9 +13,10 @@ import com.d_drostes_apps.placestracker.data.TripStop
 import com.d_drostes_apps.placestracker.service.TrackingService
 import com.d_drostes_apps.placestracker.ui.newtrip.NewTripFragment
 import com.d_drostes_apps.placestracker.ui.newtrip.TripDetailFragment
+import com.d_drostes_apps.placestracker.ui.newtrip.TripPinTimelineView
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.d_drostes_apps.placestracker.ui.newtrip.TravelTrackingToggleView
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,7 +106,7 @@ class TripCrudTest {
                 activity.host().navController.navigate(R.id.newTripFragment)
                 val editor = activity.editor()
                 editor.requireView().findViewById<EditText>(R.id.inputTripTitle).setText("Tracking-Trip")
-                editor.requireView().findViewById<SwitchMaterial>(R.id.switchAutoTrip).isChecked = true
+                editor.requireView().findViewById<TravelTrackingToggleView>(R.id.switchAutoTrip).isChecked = true
                 editor.requireView().findViewById<MaterialButton>(R.id.btnSaveTrip).performClick()
             }
             idle()
@@ -135,7 +136,7 @@ class TripCrudTest {
                 activity.host().navController.navigate(R.id.newTripFragment)
                 val editor = activity.editor()
                 editor.requireView().findViewById<EditText>(R.id.inputTripTitle).setText("Ohne Freigabe")
-                editor.requireView().findViewById<SwitchMaterial>(R.id.switchAutoTrip).isChecked = true
+                editor.requireView().findViewById<TravelTrackingToggleView>(R.id.switchAutoTrip).isChecked = true
                 editor.requireView().findViewById<MaterialButton>(R.id.btnSaveTrip).performClick()
             }
             idle()
@@ -291,7 +292,7 @@ class TripCrudTest {
 
             scenario.onActivity { activity ->
                 val editor = activity.editor()
-                val switch = editor.requireView().findViewById<SwitchMaterial>(R.id.switchAutoTrip)
+                val switch = editor.requireView().findViewById<TravelTrackingToggleView>(R.id.switchAutoTrip)
                 assertTrue("Tracking-Switch muss beim Laden an sein", switch.isChecked)
                 switch.isChecked = false
                 editor.requireView().findViewById<MaterialButton>(R.id.btnSaveTrip).performClick()

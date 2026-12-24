@@ -105,6 +105,7 @@ class FeedAdapter(
 
         val feedRating: android.widget.RatingBar? = view.findViewById(R.id.feedRating)
         val ivHasNotes: ImageView? = view.findViewById(R.id.ivHasNotes)
+        val liveTripBanner: View? = view.findViewById(R.id.liveTripBanner)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FeedViewHolder {
@@ -348,6 +349,8 @@ class FeedAdapter(
                 holder.tvTrackingBadge?.visibility = if (item.trip.isTrackingActive) View.VISIBLE else View.GONE
             }
         }
+        holder.liveTripBanner?.visibility =
+            if (item is FeedItem.TripItem && item.trip.isTrackingActive && currentViewMode == ViewMode.STANDARD) View.VISIBLE else View.GONE
 
         holder.tvLocationFlags.text = ""
         adapterScope.launch {

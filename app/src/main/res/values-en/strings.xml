@@ -453,4 +453,23 @@
     <string name="city_search_hint">Search city…</string>
     <string name="city_search_no_results">No city found</string>
     <string name="city_search_attribution">City data: GeoNames (CC BY 4.0)</string>
+
+    <string name="transport_boat">Boat</string>
+    <string name="transport_default_title">Default transport</string>
+    <string name="transport_default_hint">Optional – used for sections without their own transport</string>
+    <string name="transport_picker_title">Transport for this section</string>
+    <string name="transport_apply_all">Apply to the whole trip</string>
+    <string name="transport_apply_confirm">Apply</string>
+    <string name="map_character_section">Map character</string>
+    <string name="map_character_show">Show character</string>
+    <string name="map_character_gender">Gender</string>
+    <string name="map_character_male">Male</string>
+    <string name="map_character_female">Female</string>
+    <string name="map_character_size">Size</string>
+    <string name="map_character_size_small">Small</string>
+    <string name="map_character_size_medium">Medium</string>
+    <string name="map_character_size_large">Large</string>
+    <string name="live_tracking_pill">Live tracking active</string>
+    <string name="live_tracking_card_banner">LIVE · Recording in progress</string>
+
 </resources>

@@ -261,6 +261,45 @@
                                 tools:text="12.05.2024 – 18.05.2024" />
                         </LinearLayout>
 
+                        <!-- ● Dezenter Live-Tracking-Hinweis (nur wenn Reise gerade aufgezeichnet wird) -->
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cvLiveTrackingPill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:visibility="gone"
+                            app:cardBackgroundColor="?attr/colorSurfaceVariant"
+                            app:cardCornerRadius="18dp"
+                            app:cardElevation="0dp"
+                            app:strokeColor="?attr/colorPrimary"
+                            app:strokeWidth="1dp">
+
+                            <LinearLayout
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingHorizontal="12dp"
+                                android:paddingVertical="7dp">
+
+                                <View
+                                    android:id="@+id/liveTripPillDot"
+                                    android:layout_width="8dp"
+                                    android:layout_height="8dp"
+                                    android:background="@drawable/bg_live_dot" />
+
+                                <TextView
+                                    android:id="@+id/tvLiveTrackingPill"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="7dp"
+                                    android:text="@string/live_tracking_pill"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="12.5sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+
                         <!-- 👥 Mitreisende -->
                         <com.google.android.material.chip.ChipGroup
                             android:id="@+id/chipGroupTripPeopleDetail"
@@ -425,14 +464,12 @@
                                 tools:text="8 Stops" />
                         </LinearLayout>
 
-                        <!-- 🛑 Stop-Liste (Timeline) -->
-                        <androidx.recyclerview.widget.RecyclerView
-                            android:id="@+id/rvTripDetailStops"
+                        <!-- 📌 Stop-Liste: Stecknadeln, zwei pro Zeile, verbunden -->
+                        <com.d_drostes_apps.placestracker.ui.newtrip.TripPinTimelineView
+                            android:id="@+id/tripPinTimeline"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
-                            android:clipToPadding="false"
-                            android:nestedScrollingEnabled="false" />
+                            android:layout_marginTop="12dp" />
                     </LinearLayout>
                 </androidx.core.widget.NestedScrollView>
             </RelativeLayout>

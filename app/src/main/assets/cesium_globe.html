@@ -125,10 +125,33 @@
             font-size: 16px;
             line-height: 1;
         }
+
+        /* ---- Comic-Look fuer die Karte ---- */
+        #cesiumContainer canvas {
+            filter: saturate(1.30) contrast(1.10) brightness(1.03);
+        }
+        #comic-halftone {
+            position: absolute; inset: 0;
+            pointer-events: none;
+            z-index: 1;
+            background-image: radial-gradient(rgba(16,18,24,0.55) 1px, transparent 1.35px);
+            background-size: 7px 7px;
+            opacity: 0.09;
+            mix-blend-mode: multiply;
+        }
+        #custom-popup {
+            border: 3px solid #14161b;
+            border-radius: 18px;
+            box-shadow: 6px 7px 0 rgba(15,17,22,0.55), 0 14px 30px rgba(0,0,0,0.55);
+        }
+        #custom-popup .title { font-weight: 800; letter-spacing: 0.2px; }
+        #custom-popup .nav-btn { border: 2px solid #14161b; box-shadow: 3px 3px 0 rgba(15,17,22,0.45); }
+        #mini-stop-action { border: 3px solid #14161b; box-shadow: 4px 5px 0 rgba(15,17,22,0.45), 0 0 0 4px rgba(255,122,69,0.18); }
     </style>
 </head>
 <body>
 <div id="cesiumContainer"></div>
+<div id="comic-halftone"></div>
 <div id="loader"></div>
 <div id="tile-loader"></div>
 
@@ -298,6 +321,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
 
     // Smooth Fade beim Zoomen
 
+    // Kommt in die Kamera-Listener unten: Comic-Maennchen am GPS- oder Kartenmittelpunkt.
+    let characterEntity = null;
+    let userLocation = null;
+    let characterConfig = { visible: true, gender: 'male', size: 'medium' };
+
     viewer.camera.changed.addEventListener(function () {
 
     const height = viewer.camera.positionCartographic.height;
@@ -319,6 +347,11 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
 
     labelLayer.alpha = alpha;
 
+    // Maennchen ohne GPS-Fix steht am aktuellen Kartenmittelpunkt
+    if (!userLocation && characterEntity && characterConfig.visible) {
+        updateCharacterPosition();
+    }
+
     viewer.scene.requestRender();
 });
 
@@ -331,6 +364,443 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
 
     controller.inertiaSpin = 0.9;
     controller.inertiaTranslate = 0.9;
+
+    // ============================================================
+    //  Comic-Maennchen + Verkehrsmittel-Spuren (Reisen)
+    // ============================================================
+
+    // ---- Maennchen ----
+    const CHARACTER_SIZES = { small: [48, 66], medium: [68, 93], large: [94, 128] };
+    const characterImageCache = {};
+
+    function createCharacterImage(gender) {
+        if (characterImageCache[gender]) return characterImageCache[gender];
+        const c = document.createElement('canvas');
+        c.width = 220; c.height = 300;
+        const ctx = c.getContext('2d');
+        const ink = '#1b1d22';
+        const skin = '#ffd3a3';
+        const shirt = '#ff7a45';
+        const female = gender === 'female';
+
+        function outline(fill, lw) {
+            ctx.fillStyle = fill; ctx.fill();
+            ctx.lineWidth = lw || 9; ctx.strokeStyle = ink; ctx.lineJoin = 'round'; ctx.stroke();
+        }
+        function circle(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+
+        // weicher Bodenschatten
+        ctx.save(); ctx.beginPath(); ctx.ellipse(110, 283, 58, 12, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fill(); ctx.restore();
+
+        // Beine
+        if (!female) {
+            outlineRoundRect(84, 208, 17, 58, 8, '#2f5fbe', 8);
+            outlineRoundRect(119, 208, 17, 58, 8, '#2f5fbe', 8);
+        } else {
+            outlineRoundRect(88, 212, 14, 54, 7, skin, 8);
+            outlineRoundRect(118, 212, 14, 54, 7, skin, 8);
+        }
+        // Schuhe
+        outlineRoundRect(76, 260, 30, 18, 8, '#2b2e36', 8);
+        outlineRoundRect(114, 260, 30, 18, 8, '#2b2e36', 8);
+
+        function outlineRoundRect(x, y, w, h, r, fill, lw) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+            outline(fill, lw);
+        }
+
+        // linker Arm (winkt nach unten)
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(72, 140); ctx.lineTo(48, 185);
+        ctx.strokeStyle = ink; ctx.lineWidth = 24; ctx.stroke();
+        ctx.strokeStyle = skin; ctx.lineWidth = 14; ctx.stroke();
+        circle(46, 190, 10); outline(skin, 8);
+
+        // rechter Arm (winkt)
+        ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(188, 98); ctx.lineTo(196, 70);
+        ctx.strokeStyle = ink; ctx.lineWidth = 24; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(150, 138); ctx.lineTo(188, 98);
+        ctx.strokeStyle = female ? '#e85d9e' : shirt; ctx.lineWidth = 14; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(188, 98); ctx.lineTo(196, 70);
+        ctx.strokeStyle = ink; ctx.lineWidth = 22; ctx.stroke();
+        ctx.strokeStyle = skin; ctx.lineWidth = 13; ctx.stroke();
+        circle(198, 64, 12); outline(skin, 8);
+        // Winke-Striche
+        ctx.strokeStyle = ink; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(214, 48); ctx.lineTo(224, 38); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(206, 34); ctx.lineTo(210, 20); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(190, 36); ctx.lineTo(182, 24); ctx.stroke();
+
+        // Koerper
+        if (female) {
+            ctx.beginPath();
+            ctx.moveTo(80, 122); ctx.lineTo(140, 122);
+            ctx.quadraticCurveTo(150, 165, 164, 226);
+            ctx.quadraticCurveTo(110, 248, 56, 226);
+            ctx.quadraticCurveTo(70, 165, 80, 122);
+            ctx.closePath();
+            outline('#e85d9e', 9);
+            // weisser Kragen + Guertel
+            ctx.beginPath(); ctx.moveTo(92, 126); ctx.lineTo(110, 148); ctx.lineTo(128, 126);
+            ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = ink; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(78, 178); ctx.lineTo(144, 178);
+            ctx.strokeStyle = ink; ctx.lineWidth = 10; ctx.stroke();
+            ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 6; ctx.stroke();
+        } else {
+            outlineRoundRect(66, 120, 88, 92, 22, shirt, 9);
+            // Shorts
+            outlineRoundRect(68, 198, 84, 32, 12, '#2f5fbe', 9);
+            // weisser Bruststreifen
+            ctx.beginPath(); ctx.moveTo(88, 142); ctx.lineTo(132, 142);
+            ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.stroke();
+        }
+
+        // Kopf
+        circle(110, 80, 47); outline(skin, 10);
+
+        // Haare / Kappe
+        if (female) {
+            // lange Haare hinter dem Kopf
+            ctx.beginPath(); ctx.ellipse(66, 98, 24, 44, -0.25, 0, Math.PI * 2); outline('#5b3a29', 9);
+            ctx.beginPath(); ctx.ellipse(154, 98, 24, 44, 0.25, 0, Math.PI * 2); outline('#5b3a29', 9);
+            // Haarkappe oben
+            ctx.beginPath(); ctx.arc(110, 70, 48, Math.PI, 0); ctx.quadraticCurveTo(110, 40, 62, 70); ctx.closePath();
+            outline('#5b3a29', 9);
+            // Pony
+            ctx.beginPath(); ctx.moveTo(68, 64); ctx.quadraticCurveTo(110, 32, 152, 64);
+            ctx.strokeStyle = ink; ctx.lineWidth = 8; ctx.stroke();
+            // Schleife
+            circle(160, 46, 13); outline('#ff7a45', 7);
+            circle(176, 46, 13); outline('#ff7a45', 7);
+            circle(168, 46, 6); outline('#ffd166', 4);
+        } else {
+            // coole Kappe
+            ctx.beginPath(); ctx.arc(110, 58, 48, Math.PI, 0); ctx.closePath();
+            outline('#ff7a45', 9);
+            // Schirm
+            ctx.beginPath(); ctx.ellipse(74, 60, 34, 11, -0.10, 0, Math.PI * 2);
+            outline('#ff9a6b', 8);
+            circle(110, 34, 8); outline('#ffffff', 5);
+        }
+
+        // Augen (comic)
+        circle(92, 82, 14); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = ink; ctx.stroke();
+        circle(128, 82, 14); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.stroke();
+        circle(95, 84, 6); ctx.fillStyle = ink; ctx.fill();
+        circle(131, 84, 6); ctx.fill();
+        circle(97, 81, 2.2); ctx.fillStyle = '#ffffff'; ctx.fill();
+        circle(133, 81, 2.2); ctx.fill();
+
+        // Wangen
+        ctx.fillStyle = 'rgba(255,120,110,0.55)';
+        ctx.beginPath(); ctx.ellipse(70, 104, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(150, 104, 12, 8, 0, 0, Math.PI * 2); ctx.fill();
+
+        // Laecheln
+        ctx.beginPath(); ctx.arc(110, 102, 22, 0.18 * Math.PI, 0.82 * Math.PI);
+        ctx.strokeStyle = ink; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.stroke();
+
+        // kleine Nase
+        ctx.beginPath(); ctx.arc(110, 94, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.lineWidth = 5; ctx.stroke();
+
+        const url = c.toDataURL('image/png');
+        characterImageCache[gender] = url;
+        return url;
+    }
+
+    function updateCharacterPosition() {
+        if (!characterEntity) return;
+        let lat, lon;
+        if (userLocation) {
+            lat = userLocation.lat; lon = userLocation.lon;
+        } else {
+            const carto = viewer.camera.positionCartographic;
+            if (!carto) return;
+            lat = Cesium.Math.toDegrees(carto.latitude);
+            lon = Cesium.Math.toDegrees(carto.longitude);
+            lat = Math.max(-84, Math.min(84, lat));
+        }
+        characterEntity.position = Cesium.Cartesian3.fromDegrees(lon, lat);
+    }
+
+    function applyCharacter() {
+        if (!characterEntity) {
+            const img = createCharacterImage(characterConfig.gender);
+            characterEntity = viewer.entities.add({
+                position: Cesium.Cartesian3.fromDegrees(10, 50),
+                billboard: {
+                    image: img,
+                    width: CHARACTER_SIZES.medium[0],
+                    height: CHARACTER_SIZES.medium[1],
+                    verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+                    horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+                    heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                    disableDepthTestDistance: Number.POSITIVE_INFINITY
+                },
+                show: characterConfig.visible
+            });
+        }
+        if (!characterConfig.visible) {
+            characterEntity.show = false;
+            viewer.scene.requestRender();
+            return;
+        }
+        const sz = CHARACTER_SIZES[characterConfig.size] || CHARACTER_SIZES.medium;
+        characterEntity.show = true;
+        characterEntity.billboard.image = createCharacterImage(characterConfig.gender);
+        characterEntity.billboard.width = sz[0];
+        characterEntity.billboard.height = sz[1];
+        updateCharacterPosition();
+        viewer.scene.requestRender();
+    }
+
+    window.setCharacterConfig = function(visible, gender, size) {
+        characterConfig.visible = !(visible === false || visible === 'false' || visible === 0 || visible === '0');
+        characterConfig.gender = (gender === 'female') ? 'female' : 'male';
+        characterConfig.size = (size === 'small' || size === 'large') ? size : 'medium';
+        applyCharacter();
+    };
+
+    window.setUserLocation = function(lat, lon) {
+        if (lat === undefined || lat === null || lon === undefined || lon === null) return;
+        const la = Number(lat), lo = Number(lon);
+        if (!isFinite(la) || !isFinite(lo)) return;
+        userLocation = { lat: la, lon: lo };
+        applyCharacter();
+    };
+
+    // ---- Verkehrsmittel-Spuren (weiss, comic-haft) ----
+    let footprintIconUrl = null;
+    function getFootprintIcon() {
+        if (footprintIconUrl) return footprintIconUrl;
+        const c = document.createElement('canvas');
+        c.width = 40; c.height = 60;
+        const ctx = c.getContext('2d');
+        const ink = '#14161b';
+        function sole(fill, scale) {
+            ctx.save();
+            ctx.translate(20, 30); ctx.scale(scale, scale); ctx.translate(-20, -30);
+            ctx.beginPath(); ctx.ellipse(20, 24, 8.5, 12, 0, 0, Math.PI * 2);
+            ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 3.2; ctx.strokeStyle = ink; ctx.stroke();
+            ctx.beginPath(); ctx.ellipse(20, 44, 7.2, 6.4, 0, 0, Math.PI * 2);
+            ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 3.2; ctx.strokeStyle = ink; ctx.stroke();
+            ctx.restore();
+        }
+        // dunkle Kontur zuerst, dann weisse Sohle
+        ctx.save(); ctx.globalAlpha = 0.55; sole(ink, 1.12); ctx.restore();
+        sole('#ffffff', 1.0);
+        footprintIconUrl = c.toDataURL('image/png');
+        return footprintIconUrl;
+    }
+
+    function getRouteGlyphIcon(type) {
+        // weisses Glyph in dunklem Kreis (fuer Fahrrad/Flugzeug auf der Route)
+        const path = svgPaths[type] || svgPaths['car'];
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="21" fill="rgba(20,22,27,0.88)" stroke="#ffffff" stroke-width="2.5"/><path d="${path}" fill="#ffffff" transform="translate(12,12)"/></svg>`;
+        return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    const ROUTE_INK = () => Cesium.Color.fromCssColorString('#14161b').withAlpha(0.50);
+    const ROUTE_WHITE = (a = 0.96) => Cesium.Color.WHITE.withAlpha(a);
+
+    function routePos(p) { return Cesium.Cartesian3.fromDegrees(p.lon, p.lat); }
+    function routeDistMeters(a, b) {
+        const R = 6371000;
+        const dLat = (b.lat - a.lat) * Math.PI / 180;
+        const dLon = (b.lon - a.lon) * Math.PI / 180;
+        const la1 = a.lat * Math.PI / 180, la2 = b.lat * Math.PI / 180;
+        const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLon / 2) ** 2;
+        return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+    function routeBearing(a, b) {
+        const la1 = a.lat * Math.PI / 180, la2 = b.lat * Math.PI / 180;
+        const dLon = (b.lon - a.lon) * Math.PI / 180;
+        const y = Math.sin(dLon) * Math.cos(la2);
+        const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dLon);
+        return Math.atan2(y, x) * 180 / Math.PI;
+    }
+    function routeLerp(a, b, t) { return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t }; }
+    function routeDest(p, bearingDeg, distMeters) {
+        const R = 6371000, br = bearingDeg * Math.PI / 180, d = distMeters / R;
+        const la1 = p.lat * Math.PI / 180, lo1 = p.lon * Math.PI / 180;
+        const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(br));
+        const lo2 = lo1 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2));
+        return { lat: la2 * 180 / Math.PI, lon: lo2 * 180 / Math.PI };
+    }
+    function routeOffset(a, b, t, lateralMeters) {
+        const br = routeBearing(a, b);
+        return routeDest(routeLerp(a, b, t), br + 90, lateralMeters);
+    }
+
+    function addRouteLine(list, positions, width, material, meta) {
+        if (!positions || positions.length < 2) return null;
+        const ent = viewer.entities.add({
+            polyline: { positions: positions, width: width, material: material, clampToGround: true }
+        });
+        if (meta && meta.stopId !== undefined && meta.stopId !== null && meta.stopId !== '') {
+            ent._customId = 'transportline_' + meta.stopId;
+            ent._itemData = meta;
+        }
+        list.push(ent);
+        return ent;
+    }
+    function addRouteBillboard(list, p, image, w, h, rotation, meta) {
+        const ent = viewer.entities.add({
+            position: routePos(p),
+            billboard: {
+                image: image, width: w, height: h,
+                rotation: rotation || 0,
+                verticalOrigin: Cesium.VerticalOrigin.CENTER,
+                horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+                heightReference: Cesium.HeightReference.CLAMP_TO_GROUND,
+                disableDepthTestDistance: Number.POSITIVE_INFINITY
+            }
+        });
+        if (meta && meta.stopId !== undefined && meta.stopId !== null && meta.stopId !== '') {
+            ent._customId = 'transportline_' + meta.stopId;
+            ent._itemData = meta;
+        }
+        list.push(ent);
+        return ent;
+    }
+
+    function drawRouteSegment(list, a, b, modeRaw, meta) {
+        const mode = (modeRaw || '').toString().toLowerCase();
+        const segM = routeDistMeters(a, b);
+        if (!isFinite(segM) || segM < 0.5) return;
+        const bearing = routeBearing(a, b);
+        const offM = Math.max(segM * 0.018, 10);
+        const ink = ROUTE_INK();
+        const dashMat = (dashLength, pattern, alpha) => new Cesium.PolylineDashMaterialProperty({
+            color: ROUTE_WHITE(alpha === undefined ? 0.95 : alpha),
+            gapColor: Cesium.Color.TRANSPARENT,
+            dashLength: dashLength,
+            dashPattern: pattern
+        });
+        const inkDashMat = (dashLength, pattern) => new Cesium.PolylineDashMaterialProperty({
+            color: Cesium.Color.fromCssColorString('#14161b').withAlpha(0.42),
+            gapColor: Cesium.Color.TRANSPARENT,
+            dashLength: dashLength,
+            dashPattern: pattern
+        });
+
+        if (mode === 'car') {
+            // zwei Reifenspuren (parallel, gestrichelt) mit dunkler Kontur
+            [-offM, offM].forEach(off => {
+                const p0 = routeDest(a, bearing + 90, off);
+                const p1 = routeDest(b, bearing + 90, off);
+                addRouteLine(list, [routePos(p0), routePos(p1)], 6.6, inkDashMat(18, 0xF0F0), meta);
+                addRouteLine(list, [routePos(p0), routePos(p1)], 4.4, dashMat(18, 0xF0F0, 0.96), meta);
+            });
+            return;
+        }
+        if (mode === 'walk') {
+            // Fussspuren, abwechselnd links/rechts, mit dunkler Comic-Kontur
+            const steps = Math.max(3, Math.min(12, Math.round(segM / 900)));
+            addRouteLine(list, [routePos(a), routePos(b)], 2.0, ROUTE_WHITE(0.22), meta);
+            for (let i = 0; i < steps; i++) {
+                const t = (i + 0.65) / (steps + 0.3);
+                const side = (i % 2 === 0) ? -1 : 1;
+                const p = routeOffset(a, b, t, side * offM * 1.5);
+                addRouteBillboard(list, p, getFootprintIcon(), 16, 24, -bearing * Math.PI / 180, meta);
+            }
+            return;
+        }
+        if (mode === 'bike') {
+            // Fahrradspur: dunkles Band, zwei Randlinien + gestrichelte Mittellinie + Rad-Symbol
+            addRouteLine(list, [routePos(a), routePos(b)], 12.0, ink, meta);
+            [-offM, offM].forEach(off => {
+                const p0 = routeDest(a, bearing + 90, off);
+                const p1 = routeDest(b, bearing + 90, off);
+                addRouteLine(list, [routePos(p0), routePos(p1)], 2.4, ROUTE_WHITE(0.95), meta);
+            });
+            addRouteLine(list, [routePos(a), routePos(b)], 1.8, dashMat(8, 0x0F0F, 0.85), meta);
+            const mid = routeLerp(a, b, 0.5);
+            addRouteBillboard(list, mid, getRouteGlyphIcon('bike'), 26, 26, 0, meta);
+            return;
+        }
+        if (mode === 'train') {
+            // Schienen: dunkles Gleisbett, zwei durchgehende Straenge + Schwellen
+            addRouteLine(list, [routePos(a), routePos(b)], 12.0, ink, meta);
+            const railOff = offM * 1.15;
+            [-railOff, railOff].forEach(off => {
+                const p0 = routeDest(a, bearing + 90, off);
+                const p1 = routeDest(b, bearing + 90, off);
+                addRouteLine(list, [routePos(p0), routePos(p1)], 3.4, ROUTE_WHITE(0.96), meta);
+            });
+            const ties = Math.max(4, Math.min(14, Math.round(segM / 1500) + 2));
+            for (let i = 1; i < ties; i++) {
+                const t = i / ties;
+                const l = routeOffset(a, b, t, -railOff * 1.25);
+                const r = routeOffset(a, b, t, railOff * 1.25);
+                addRouteLine(list, [routePos(l), routePos(r)], 2.2, ROUTE_WHITE(0.88), meta);
+            }
+            return;
+        }
+        if (mode === 'boat') {
+            // Wellen: zwei phasenversetzte Wellenlinien, je mit dunkler Kontur
+            const cycles = Math.max(2, Math.min(7, Math.round(segM / 25000)));
+            const amp = Math.max(segM * 0.030, 14);
+            const buildWave = (phase, ampScale) => {
+                const pts = [];
+                const n = 56;
+                for (let i = 0; i <= n; i++) {
+                    const t = i / n;
+                    const lateral = Math.sin(t * cycles * Math.PI * 2 + phase) * amp * ampScale;
+                    pts.push(routePos(routeOffset(a, b, t, lateral)));
+                }
+                return pts;
+            };
+            const w1 = buildWave(0, 1);
+            const w2 = buildWave(Math.PI, 0.75);
+            addRouteLine(list, w1, 7.0, ink, meta);
+            addRouteLine(list, w2, 5.4, ink, meta);
+            addRouteLine(list, w1, 3.8, ROUTE_WHITE(0.95), meta);
+            addRouteLine(list, w2, 2.6, ROUTE_WHITE(0.80), meta);
+            return;
+        }
+        if (mode === 'plane') {
+            const p0 = routePos(a), p1 = routePos(b);
+            addRouteLine(list, [p0, p1], 5.8, inkDashMat(20, 0x0F0F), meta);
+            addRouteLine(list, [p0, p1], 3.4, dashMat(20, 0x0F0F, 0.95), meta);
+            const mid = routeLerp(a, b, 0.5);
+            addRouteBillboard(list, mid, getRouteGlyphIcon('plane'), 28, 28, 0, meta);
+            return;
+        }
+        // Standard / keines: schlichte weisse Linie mit dunkler Kontur
+        addRouteLine(list, [routePos(a), routePos(b)], 8.0, ink, meta);
+        addRouteLine(list, [routePos(a), routePos(b)], 4.0, ROUTE_WHITE(0.95), meta);
+    }
+
+    function drawTripRouteSegments(list, stops, defaultMode, tripId) {
+        const coords = [];
+        const pts = (stops || []).filter(s => s && s.lat !== undefined && s.lat !== null && s.lon !== undefined && s.lon !== null);
+        for (let i = 0; i < pts.length; i++) {
+            const cur = pts[i];
+            coords.push(Cesium.Cartesian3.fromDegrees(cur.lon, cur.lat));
+            if (i > 0) {
+                const prev = pts[i - 1];
+                const own = (cur.transportMode !== undefined && cur.transportMode !== null && cur.transportMode !== '') ? cur.transportMode : '';
+                const fallback = (cur.defaultTransportMode !== undefined && cur.defaultTransportMode !== null && cur.defaultTransportMode !== '')
+                    ? cur.defaultTransportMode : (defaultMode || '');
+                const mode = own !== '' ? own : fallback;
+                drawRouteSegment(list, prev, cur, mode, {
+                    tripId: tripId,
+                    stopId: cur.isMini ? null : cur.id,
+                    mode: mode
+                });
+            }
+        }
+        return coords;
+    }
 
     const markerDataSource = new Cesium.CustomDataSource('markers');
     viewer.dataSources.add(markerDataSource);
@@ -881,26 +1351,15 @@ viewer.scene.globe.tileLoadProgressEvent.addEventListener(count => {
                     addMarkerToSource(markerDataSource, item, "exp_"+item.id, "#FF7A45", "#ffffff");
                 }
                 else if(item.type === "trip") {
-                    let coordinates = [];
                     if (item.stops) {
                         for (const s of item.stops) {
                             if(s.lat && s.lon) {
-                                coordinates.push(Cesium.Cartesian3.fromDegrees(s.lon, s.lat));
                                 s.tripName = item.title;
-                                addMarkerToSource(markerDataSource, s, "stop_"+item.id+"_"+s.id, "#FF0000", "#ffffff");
+                                addMarkerToSource(markerDataSource, s, "stop_"+item.id+"_"+s.id, "#FF7A45", "#ffffff");
                             }
                         }
-                    }
-                    if (coordinates.length > 1) {
-                        // dezente Trip-Route: dünn, halbtransparent, weiß
-                        polylineEntities.push(viewer.entities.add({
-                            polyline: {
-                                positions: coordinates,
-                                width: 1.5,
-                                material: Cesium.Color.WHITE.withAlpha(0.55),
-                                clampToGround: true
-                            }
-                        }));
+                        // Verbindungen im jeweiligen Verkehrsmittel-Stil (weiss)
+                        drawTripRouteSegments(polylineEntities, item.stops, item.defaultTransportMode || '', item.id);
                     }
                 }
             }
@@ -937,18 +1396,13 @@ window.setTripPath = function(data) {
             tripRouteActive = true;
             markerDataSource.show = false;
             clearDetails(); polylineEntities.forEach(e => viewer.entities.remove(e)); polylineEntities = []; hidePopup();
-            let coordinates = []; let prevPos = null; let stopIndex = 0;
+            let stopIndex = 0;
             for (let i = 0; i < items.length; i++) {
-                const item = items[i]; const pos = Cesium.Cartesian3.fromDegrees(item.lon, item.lat); coordinates.push(pos);
-                if (prevPos && item.transportMode && svgPaths[item.transportMode]) {
-                    const midPos = Cesium.Cartesian3.lerp(prevPos, pos, 0.5, new Cesium.Cartesian3());
-                    const maxVisibility = Math.max(Cesium.Cartesian3.distance(prevPos, pos) * 4.0, 50000.0);
-                    detailEntities.push(viewer.entities.add({ position: midPos, billboard: { image: getCustomTransportIcon(item.transportMode), width: 40, height: 40, heightReference: Cesium.HeightReference.CLAMP_TO_GROUND, disableDepthTestDistance: Number.POSITIVE_INFINITY, distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0.0, maxVisibility) } }));
-                }
+                const item = items[i]; const pos = Cesium.Cartesian3.fromDegrees(item.lon, item.lat);
                 if (!item.isMini) {
                     stopIndex++;
 
-                    const color = "#FF0000";
+                    const color = "#FF7A45";
 
                     const entity = viewer.entities.add({
                         position: pos,
@@ -1018,21 +1472,11 @@ window.setTripPath = function(data) {
                     miniEntity._itemData = item;
                     detailEntities.push(miniEntity);
                 }
-                prevPos = pos;
             }
+            const defaultMode = (items.find(it => it.defaultTransportMode) || {}).defaultTransportMode || '';
+            const tripIdForRoute = (items.find(it => it.tripId !== undefined) || {}).tripId;
+            const coordinates = drawTripRouteSegments(polylineEntities, items, defaultMode, tripIdForRoute);
             if (coordinates.length > 1) {
-                // 🌟 Verbindungs-Linie: DOPPELT (User: weiß war auf hellem Satellitenland
-                // unsichtbar). Dunkle Outline (8px) + weiße Mittellinie (4px, 0.95 Alpha)
-                // — wie bei Google Maps/Strava auf jedem Untergrund sichtbar.
-                const outline = viewer.entities.add({
-                    polyline: { positions: coordinates, width: 8.0,
-                        material: Cesium.Color.fromCssColorString('#20242b').withAlpha(0.60), clampToGround: true }
-                });
-                const whiteLine = viewer.entities.add({
-                    polyline: { positions: coordinates, width: 4.0,
-                        material: Cesium.Color.WHITE.withAlpha(0.95), clampToGround: true }
-                });
-                polylineEntities.push(outline, whiteLine);
                 window.zoomToRoute(coordinates);
             }
             viewer.scene.requestRender();
@@ -1072,9 +1516,8 @@ window.setFriendData = function(points, routes) {
             const entity = viewer.entities.add({
                 polyline:{
                     positions:[a,b],
-                    width:4,
-                    // animated travel route
-                    material:Cesium.Color.ORANGE,
+                    width:3,
+                    material:Cesium.Color.WHITE.withAlpha(0.75),
                     clampToGround:true
                 }
             });
@@ -1092,6 +1535,15 @@ window.setFriendData = function(points, routes) {
 
         if(picked && picked.id && picked.id._customId && window.Android) {
             const customId = picked.id._customId;
+            if(customId.startsWith("transportline_")) {
+                const data = picked.id._itemData || {};
+                hidePopup();
+                hideMiniStopAction();
+                if (window.Android.onTransportLineClicked) {
+                    window.Android.onTransportLineClicked(String(data.stopId !== undefined ? data.stopId : ""), String(data.tripId !== undefined ? data.tripId : ""));
+                }
+                return;
+            }
             if(customId.startsWith("photo_")) {
                 window.Android.onMarkerClicked(customId);
                 return;
@@ -1285,6 +1737,9 @@ window.setFriendData = function(points, routes) {
             introStartTime = Date.now(); isAutoRotating = true; viewer.camera.moveStart.addEventListener(stopRotation); const canvas = viewer.scene.canvas; canvas.addEventListener('mousedown', stopRotation, { passive: true }); canvas.addEventListener('touchstart', stopRotation, { passive: true }); canvas.addEventListener('wheel', stopRotation, { passive: true });
         }, 1000);
     };
+
+    // Standard-Maennchen sofort anlegen (Android setzt Konfiguration/GPS nach)
+    try { applyCharacter(); } catch(e) {}
 
     window.addEventListener("load",()=>{ document.getElementById("loader").style.display="none"; });
 </script>

@@ -31,8 +31,6 @@ import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.d_drostes_apps.placestracker.PlacesApplication
 import com.d_drostes_apps.placestracker.R
 import com.d_drostes_apps.placestracker.data.FeedItem
@@ -76,7 +74,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     private lateinit var llFlags: LinearLayout
     private lateinit var cvCountryName: MaterialCardView
     private lateinit var tvCountryNamePopup: TextView
-    private lateinit var rvStops: RecyclerView
+    private lateinit var pinTimeline: TripPinTimelineView
     private lateinit var tvTripNotes: TextView
     private lateinit var cvTripNotes: MaterialCardView
     private lateinit var llDateRange: LinearLayout
@@ -97,8 +95,12 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     private var allLocations: List<TripLocation> = emptyList()
     private var tripId: Int = -1
     private var isMapFullscreen = false
-    private var tripAdapter: TripStopsAdapter? = null
     private var lastFocusedStopId: Int? = null
+    private var livePillAnimator: android.animation.ObjectAnimator? = null
+    private var livePillAlphaAnimator: android.animation.ObjectAnimator? = null
+    private var charVisible = true
+    private var charGender = "male"
+    private var charSize = "medium"
 
     private val expandedSections = MutableStateFlow<Set<String>>(emptySet())
 
@@ -133,7 +135,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
         val tvTripStats = view.findViewById<TextView>(R.id.tvTripStats)
         tvTripNotes = view.findViewById(R.id.tvTripDetailNotes)
         cvTripNotes = view.findViewById(R.id.cvTripNotes)
-        rvStops = view.findViewById(R.id.rvTripDetailStops)
+        pinTimeline = view.findViewById(R.id.tripPinTimeline)
         llDateRange = view.findViewById(R.id.llTripDateRange)
         tvDateRange = view.findViewById(R.id.tvTripDateRange)
         ivCalendarIcon = view.findViewById(R.id.ivCalendarIcon)
@@ -150,6 +152,8 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
         cvDayIndicator = view.findViewById(R.id.cvDayIndicator)
         tvDayNumber = view.findViewById(R.id.tvDayNumber)
+        val cvLiveTrackingPill = view.findViewById<MaterialCardView>(R.id.cvLiveTrackingPill)
+        val liveTripPillDot = view.findViewById<View>(R.id.liveTripPillDot)
 
         mapboxWebView = view.findViewById(R.id.tripCesiumWebView)
         tvNoLocation = view.findViewById(R.id.tvNoLocation)
@@ -325,16 +329,17 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
         toolbar.inflateMenu(R.menu.menu_entry_detail)
 
-        tripAdapter = TripStopsAdapter(emptyList(),
-            onStopClick = { stop ->
+        pinTimeline.listener = object : TripPinTimelineView.Listener {
+            override fun onStopClick(stop: TripStop) {
                 if (isInline) {
                     (parentFragment as? FeedFragment)?.navigateToDetail(FeedItem.TripItem(currentTrip!!, allStops), stop.id)
                 } else {
                     val bundle = Bundle().apply { putInt("stopId", stop.id) }
                     findNavController().navigate(R.id.action_tripDetailFragment_to_tripStopDetailFragment, bundle)
                 }
-            },
-            onMiniStopClick = { location ->
+            }
+
+            override fun onMiniStopClick(location: TripLocation) {
                 val bundle = Bundle().apply {
                     putInt("tripId", tripId)
                     putFloat("preLat", location.latitude.toFloat())
@@ -345,28 +350,33 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 }
                 val destination = if (isInline) R.id.action_feedFragment_to_newTripFragment else R.id.action_tripDetailFragment_to_newTripFragment
                 findNavController().navigate(destination, bundle)
-            },
-            onDeleteMiniStop = { location ->
-                // Sicherheitsfrage vor dem Löschen eines Mini-Stops
+            }
+
+            override fun onDeleteMiniStop(location: TripLocation) {
                 androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
                     .setTitle(getString(R.string.mini_stop_delete_title))
                     .setMessage(getString(R.string.mini_stop_delete_msg))
                     .setPositiveButton(R.string.delete) { _, _ ->
-                        lifecycleScope.launch {
-                            tripDao.deleteLocation(location)
-                        }
+                        lifecycleScope.launch { tripDao.deleteLocation(location) }
                     }
                     .setNegativeButton(R.string.cancel, null)
                     .show()
-            },
-            onToggleExpand = { sectionId ->
+            }
+
+            override fun onToggleExpand(sectionId: String) {
                 val current = expandedSections.value
                 expandedSections.value = if (current.contains(sectionId)) current - sectionId else current + sectionId
-            },
-            onTransportClick = { stopId, currentMode ->
-                showTransportSelection(stopId, currentMode)
-            },
-            onConfirmDraft = { stop ->
+            }
+
+            override fun onTransportClick(toStopId: Int, currentMode: String?) {
+                showTransportPickerForStop(toStopId, currentMode)
+            }
+
+            override fun onAddStopBetween(before: TripStop, after: TripStop) {
+                openAddStopBetween(before, after)
+            }
+
+            override fun onConfirmDraft(stop: TripStop) {
                 val bundle = Bundle().apply {
                     putInt("tripId", tripId)
                     putBoolean("directAddStop", true)
@@ -374,22 +384,21 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 }
                 val destination = if (isInline) R.id.action_feedFragment_to_newTripFragment else R.id.action_tripDetailFragment_to_newTripFragment
                 findNavController().navigate(destination, bundle)
-            },
-            onRemoveDraft = { stop ->
-                // Bestätigung vor dem Löschen des automatisch erkannten Stop-Entwurfs
+            }
+
+            override fun onRemoveDraft(stop: TripStop) {
                 androidx.appcompat.app.AlertDialog.Builder(requireContext(), R.style.CustomAlertDialog)
                     .setTitle(getString(R.string.draft_remove_confirm_title))
                     .setMessage(getString(R.string.draft_remove_confirm_msg))
                     .setPositiveButton(getString(R.string.delete)) { _, _ ->
-                        lifecycleScope.launch {
-                            tripDao.deleteStop(stop)
-                        }
+                        lifecycleScope.launch { tripDao.deleteStop(stop) }
                     }
                     .setNegativeButton(getString(R.string.cancel), null)
                     .show()
-            },
-            onAddStopClick = {
-                val currentContext = context ?: return@TripStopsAdapter
+            }
+
+            override fun onAddStopClick() {
+                val currentContext = context ?: return
                 val fusedLocationClient = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(currentContext)
                 if (androidx.core.content.ContextCompat.checkSelfPermission(currentContext, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                     fusedLocationClient.getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, null)
@@ -415,15 +424,8 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                     val destination = if (isInline) R.id.action_feedFragment_to_newTripFragment else R.id.action_tripDetailFragment_to_newTripFragment
                     findNavController().navigate(destination, bundle)
                 }
-            },
-            onMediaClick = { path, view ->
-                val dialog = MediaDialogFragment.newInstance(ArrayList(listOf(path)), 0)
-                dialog.show(parentFragmentManager, "MediaFullscreen")
-            },
-            scope = viewLifecycleOwner.lifecycleScope
-        )
-        rvStops.layoutManager = LinearLayoutManager(requireContext())
-        rvStops.adapter = tripAdapter
+            }
+        }
 
         nestedScroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
             updateDayIndicatorPosition()
@@ -450,47 +452,42 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 return@OnScrollChangeListener
             }
 
-            val childCount = rvStops.childCount
-            for (i in 0 until childCount) {
-                val child = rvStops.getChildAt(i)
-                val absoluteTop = rvStops.top + child.top
-                val absoluteBottom = rvStops.top + child.bottom
+            val yInTimeline = scrollY + 150 - pinTimeline.top
+            val item = pinTimeline.itemAtY(yInTimeline)
+            if (item != null) {
+                val visibleDate = when (item) {
+                    is TripItem.Stop -> item.stop.date
+                    is TripItem.MiniStop -> item.location.timestamp
+                    else -> null
+                }
+                if (visibleDate != null) updateCurrentDay(visibleDate)
 
-                if (absoluteTop <= scrollY + 150 && absoluteBottom > scrollY) {
-                    val position = rvStops.getChildAdapterPosition(child)
-                    if (position != RecyclerView.NO_POSITION) {
-                        val visibleDate = getDateForPosition(position)
-                        if (visibleDate != null) {
-                            updateCurrentDay(visibleDate)
-                        }
+                val feedFragment = parentFragmentManager.fragments.find { it is FeedFragment } as? FeedFragment
+                val globe = if (isInline) (parentFragment as? FeedFragment)?.getGlobe() else feedFragment?.getGlobe() ?: mapboxWebView
 
-                        val item = tripAdapter?.getItemAt(position)
-                        val feedFragment = parentFragmentManager.fragments.find { it is FeedFragment } as? FeedFragment
-                        val globe = if (isInline) (parentFragment as? FeedFragment)?.getGlobe() else feedFragment?.getGlobe() ?: mapboxWebView
-
-                        if (item is TripItem.Stop) {
-                            if (lastFocusedStopId != item.stop.id) {
-                                lastFocusedStopId = item.stop.id
-                                item.stop.location?.split(",")?.let { coords ->
-                                    if (coords.size == 2) {
-                                        val lat = coords[0].toDoubleOrNull()
-                                        val lon = coords[1].toDoubleOrNull()
-                                        if (lat != null && lon != null) {
-                                            globe?.evaluateJavascript("javascript:if(window.zoomToPoint) window.zoomToPoint($lat, $lon);", null)
-                                        }
+                when (item) {
+                    is TripItem.Stop -> {
+                        if (lastFocusedStopId != item.stop.id) {
+                            lastFocusedStopId = item.stop.id
+                            item.stop.location?.split(",")?.let { coords ->
+                                if (coords.size == 2) {
+                                    val lat = coords[0].toDoubleOrNull()
+                                    val lon = coords[1].toDoubleOrNull()
+                                    if (lat != null && lon != null) {
+                                        globe?.evaluateJavascript("javascript:if(window.zoomToPoint) window.zoomToPoint($lat, $lon);", null)
                                     }
                                 }
                             }
-                        } else if (item is TripItem.MiniStop) {
-                            updateCurrentDay(item.location.timestamp)
-                            val miniId = -(item.location.id.toInt())
-                            if (lastFocusedStopId != miniId) {
-                                lastFocusedStopId = miniId
-                                globe?.evaluateJavascript("javascript:if(window.zoomToPoint) window.zoomToPoint(${item.location.latitude}, ${item.location.longitude});", null)
-                            }
                         }
                     }
-                    break
+                    is TripItem.MiniStop -> {
+                        val miniId = -(item.location.id.toInt())
+                        if (lastFocusedStopId != miniId) {
+                            lastFocusedStopId = miniId
+                            globe?.evaluateJavascript("javascript:if(window.zoomToPoint) window.zoomToPoint(${item.location.latitude}, ${item.location.longitude});", null)
+                        }
+                    }
+                    else -> {}
                 }
             }
         })
@@ -499,6 +496,12 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             userDao.getUserProfile().collectLatest { profile ->
                 profile?.themeColor?.let { color ->
                     ThemeHelper.applyThemeColor(view, color)
+                }
+                profile?.let { p ->
+                    charVisible = p.showGlobeCharacter
+                    charGender = p.characterGender
+                    charSize = p.characterSize
+                    pushCharacterConfig()
                 }
             }
         }
@@ -514,6 +517,37 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
             trip.let { t ->
                 currentTrip = t
                 tvTitle.text = t.title
+                pinTimeline.defaultTransportMode = t.defaultTransportMode
+                if (allStops.isNotEmpty() || allLocations.isNotEmpty()) {
+                    updateTripRoute(allStops, allLocations)
+                }
+
+                // Dezenter Live-Tracking-Hinweis in der Detailansicht
+                if (t.isTrackingActive) {
+                    cvLiveTrackingPill.visibility = View.VISIBLE
+                    cvLiveTrackingPill.alpha = 0f
+                    cvLiveTrackingPill.scaleX = 0.9f
+                    cvLiveTrackingPill.scaleY = 0.9f
+                    cvLiveTrackingPill.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                        .setDuration(380).setStartDelay(250)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
+                    if (livePillAnimator == null) {
+                        livePillAnimator = android.animation.ObjectAnimator.ofFloat(liveTripPillDot, View.SCALE_X, 1f, 1.55f).apply {
+                            duration = 750
+                            repeatCount = android.animation.ObjectAnimator.INFINITE
+                            repeatMode = android.animation.ObjectAnimator.REVERSE
+                        }
+                        livePillAnimator?.start()
+                        livePillAlphaAnimator = android.animation.ObjectAnimator.ofFloat(liveTripPillDot, View.ALPHA, 1f, 0.35f).apply {
+                            duration = 750
+                            repeatCount = android.animation.ObjectAnimator.INFINITE
+                            repeatMode = android.animation.ObjectAnimator.REVERSE
+                        }
+                        livePillAlphaAnimator?.start()
+                    }
+                } else {
+                    cvLiveTrackingPill.visibility = View.GONE
+                }
 
                 // hero image
                 if (t.coverImage != null) {
@@ -699,7 +733,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 }
                 items
             }.collect { items ->
-                tripAdapter?.updateItems(items)
+                pinTimeline.submit(items)
             }
         }
         }
@@ -792,51 +826,42 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
         tvDayNumber.text = day.toString()
     }
 
-    private fun showTransportSelection(stopId: Int, currentMode: String?) {
-        val modes = arrayOf(
-            requireContext().getString(R.string.transport_car),
-            requireContext().getString(R.string.transport_bike),
-            requireContext().getString(R.string.transport_plane),
-            requireContext().getString(R.string.transport_train),
-            requireContext().getString(R.string.transport_walk),
-            requireContext().getString(R.string.transport_none)
-        )
-        val modeKeys = arrayOf("car", "bike", "plane", "train", "walk", null)
-
-        AlertDialog.Builder(requireContext())
-            .setTitle(getString(R.string.transport_mode_pick_title))
-            .setItems(modes) { _, which ->
-                val selectedMode = modeKeys[which]
-                val hasAnyModeSet = allStops.any { it.transportMode != null }
-                if (!hasAnyModeSet) {
-                    askApplyToAll(stopId, selectedMode)
-                } else {
-                    lifecycleScope.launch {
-                        (requireActivity().application as PlacesApplication).database.tripDao()
-                            .updateTransportMode(stopId, selectedMode)
-                    }
-                }
-            }
-            .show()
-    }
-
-    private fun askApplyToAll(stopId: Int, mode: String?) {
-        AlertDialog.Builder(requireContext())
-            .setTitle(getString(R.string.transport_mode_apply_title))
-            .setMessage(getString(R.string.transport_mode_apply_msg))
-            .setPositiveButton(android.R.string.yes) { _, _ ->
-                lifecycleScope.launch {
-                    val tripDao = (requireActivity().application as PlacesApplication).database.tripDao()
+    /** Oeffentliche Bruecke fuer die Globus-Verbindungslinien (auch inline). */
+    fun showTransportPickerForStop(stopId: Int, currentMode: String? = null) {
+        if (!isAdded) return
+        val stop = allStops.firstOrNull { it.id == stopId }
+        val effective = when {
+            stop != null && !stop.transportMode.isNullOrBlank() -> stop.transportMode
+            !currentMode.isNullOrBlank() -> currentMode
+            else -> currentTrip?.defaultTransportMode
+        }
+        TransportPickerDialog(requireContext()).show(effective) { mode, applyAll ->
+            lifecycleScope.launch {
+                val tripDao = (requireActivity().application as PlacesApplication).database.tripDao()
+                if (applyAll) {
                     tripDao.updateAllTransportModes(tripId, mode)
-                }
-            }
-            .setNegativeButton(android.R.string.no) { _, _ ->
-                lifecycleScope.launch {
-                    val tripDao = (requireActivity().application as PlacesApplication).database.tripDao()
+                    tripDao.updateDefaultTransportMode(tripId, if (mode == "none") null else mode)
+                } else {
                     tripDao.updateTransportMode(stopId, mode)
                 }
             }
-            .show()
+        }
+    }
+
+    /** "+" zwischen zwei Stopps: neuen Stopp mit Zeitpunkt dazwischen anlegen. */
+    private fun openAddStopBetween(before: TripStop, after: TripStop) {
+        val mid = before.date + ((after.date - before.date) / 2L).coerceAtLeast(1L)
+        val bundle = Bundle().apply {
+            putInt("tripId", tripId)
+            putBoolean("directAddStop", true)
+            putLong("preTime", mid)
+        }
+        val destination = if (parentFragment is FeedFragment) R.id.action_feedFragment_to_newTripFragment else R.id.action_tripDetailFragment_to_newTripFragment
+        try {
+            findNavController().navigate(destination, bundle)
+        } catch (_: Exception) {
+            try { findNavController().navigate(R.id.newTripFragment, bundle) } catch (_: Exception) {}
+        }
     }
 
     private fun handleShare() {
@@ -886,27 +911,14 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
     }
 
     private fun scrollToStopId(stopId: Int, attempt: Int = 0) {
-        val adapter = tripAdapter ?: return
-        var targetPos = -1
-        for (i in 0 until adapter.itemCount) {
-            val item = adapter.getItemAt(i)
-            if (item is TripItem.Stop && item.stop.id == stopId) {
-                targetPos = i
-                break
-            }
+        val topInTimeline = pinTimeline.topForStop(stopId)
+        if (topInTimeline == null) {
+            if (attempt < 4) view?.postDelayed({ scrollToStopId(stopId, attempt + 1) }, 120L)
+            return
         }
-        if (targetPos < 0) return
-        rvStops.scrollToPosition(targetPos)
-        rvStops.post {
-            val child = rvStops.layoutManager?.findViewByPosition(targetPos)
-            if (child != null) {
-                val offset = (14 * resources.displayMetrics.density).toInt()
-                val y = (rvStops.top + child.top - offset).coerceAtLeast(0)
-                nestedScroll.smoothScrollTo(0, y)
-            } else if (attempt < 4) {
-                view?.postDelayed({ scrollToStopId(stopId, attempt + 1) }, 120L)
-            }
-        }
+        val offset = (14 * resources.displayMetrics.density).toInt()
+        val y = (pinTimeline.top + topInTimeline - offset).coerceAtLeast(0)
+        nestedScroll.smoothScrollTo(0, y)
     }
 
     /**
@@ -1044,6 +1056,12 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 view?.post { stopId.toIntOrNull()?.let { handleGlobeStopClick(it) } }
             }
 
+            /** Tipp auf eine Verbindungslinie der Route: Verkehrsmittel waehlen. */
+            @JavascriptInterface
+            fun onTransportLineClicked(stopId: String, tripId: String) {
+                view?.post { stopId.toIntOrNull()?.let { showTransportPickerForStop(it) } }
+            }
+
             /** "+ Stopp hinzufuegen"-Button an einem Mini-Stopp. */
             @JavascriptInterface
             fun onAddStopForMiniStop(id: String, lat: Double, lon: Double, timestamp: String, tripId: String) {
@@ -1066,6 +1084,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                 if (!isAdded) return
                 updateTripRoute(allStops, allLocations)
                 startUserLocationUpdates()
+                pushCharacterConfig()
             }
         }
         val currentContext = context ?: return
@@ -1077,6 +1096,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
 
     private fun updateTripRoute(stops: List<TripStop>, locations: List<TripLocation>) {
         if (!isAdded) return
+        val defaultMode = currentTrip?.defaultTransportMode ?: ""
         lifecycleScope.launch {
             val jsonArray = withContext(Dispatchers.Default) {
                 val array = JSONArray()
@@ -1099,6 +1119,7 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                                     point.put("image", GlobeUtils.getBase64Thumbnail(stopImg))
                                     point.put("isMini", false)
                                     point.put("transportMode", item.transportMode ?: "")
+                                    point.put("defaultTransportMode", defaultMode)
                                     array.put(point)
                                 }
                             }
@@ -1112,6 +1133,8 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
                             point.put("lat", item.latitude)
                             point.put("lon", item.longitude)
                             point.put("isMini", true)
+                            point.put("transportMode", "")
+                            point.put("defaultTransportMode", defaultMode)
                             array.put(point)
                         }
                     }
@@ -1189,16 +1212,22 @@ class TripDetailFragment : Fragment(R.layout.fragment_trip_detail) {
         return if (minDate != Long.MAX_VALUE) minDate else (currentTrip?.date ?: 0L)
     }
 
-    private fun getDateForPosition(position: Int): Long? {
-        for (i in position downTo 0) {
-            val item = tripAdapter?.getItemAt(i)
-            when (item) {
-                is TripItem.Stop -> return item.stop.date
-                is TripItem.MiniStop -> return item.location.timestamp
-                else -> continue
-            }
-        }
-        return null
+    private fun pushCharacterConfig() {
+        if (parentFragment is FeedFragment) return // Feed-Globus wird zentral vom Dashboard konfiguriert
+        val wv = mapboxWebView ?: return
+        if (!isAdded) return
+        wv.evaluateJavascript(
+            "javascript:if(window.setCharacterConfig) window.setCharacterConfig($charVisible, '$charGender', '$charSize');",
+            null
+        )
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        livePillAnimator?.cancel()
+        livePillAnimator = null
+        livePillAlphaAnimator?.cancel()
+        livePillAlphaAnimator = null
     }
 
     private fun showDeleteConfirmation(app: PlacesApplication) {

@@ -16,6 +16,36 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
+        <!-- Live-Tracking-Banner oben auf der Karte (nur bei aktiver Aufzeichnung) -->
+        <LinearLayout
+            android:id="@+id/liveTripBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="8dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_live_banner"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:background="@drawable/bg_live_dot" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/live_tracking_card_banner"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.06" />
+        </LinearLayout>
+
         <!-- Kompaktes Medien-Frame: 180dp statt 340dp -->
         <FrameLayout
             android:layout_width="match_parent"

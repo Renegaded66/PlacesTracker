@@ -2,7 +2,6 @@ package com.d_drostes_apps.placestracker
 
 import android.os.Bundle
 import android.widget.TextView
-import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.d_drostes_apps.placestracker.data.FeedItem
@@ -10,8 +9,9 @@ import com.d_drostes_apps.placestracker.data.Trip
 import com.d_drostes_apps.placestracker.data.TripStop
 import com.d_drostes_apps.placestracker.ui.newtrip.NewTripFragment
 import com.d_drostes_apps.placestracker.ui.newtrip.TripDetailFragment
+import com.d_drostes_apps.placestracker.ui.newtrip.TripPinTimelineView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.d_drostes_apps.placestracker.ui.newtrip.TravelTrackingToggleView
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -62,7 +62,7 @@ class TripScreensSmokeTest {
                 assertEquals(R.id.newTripFragment, activity.host().navController.currentDestination?.id)
                 val editor = activity.host().childFragmentManager.fragments
                     .filterIsInstance<NewTripFragment>().first()
-                val switch = editor.requireView().findViewById<SwitchMaterial>(R.id.switchAutoTrip)
+                val switch = editor.requireView().findViewById<TravelTrackingToggleView>(R.id.switchAutoTrip)
                 assertTrue("Reise Tracker muss Live-Tracking voraktivieren", switch.isChecked)
             }
         }
@@ -94,9 +94,9 @@ class TripScreensSmokeTest {
                     .filterIsInstance<TripDetailFragment>().first()
                 assertEquals("Smoke-Trip",
                     detail.requireView().findViewById<TextView>(R.id.tvTripDetailTitle).text.toString())
-                val rv = detail.requireView().findViewById<RecyclerView>(R.id.rvTripDetailStops)
-                assertNotNull("Stopp-Liste fehlt", rv.adapter)
-                assertTrue("Stopps muessen in der Liste stehen", (rv.adapter?.itemCount ?: 0) >= 2)
+                val timeline = detail.requireView().findViewById<TripPinTimelineView>(R.id.tripPinTimeline)
+                assertNotNull("Stopp-Liste fehlt", timeline)
+                assertTrue("Stopps muessen in der Liste stehen", timeline.stopCount() >= 2)
             }
         }
     }
@@ -117,8 +117,8 @@ class TripScreensSmokeTest {
                 scenario.onActivity { activity ->
                     val detail = activity.feed().childFragmentManager
                         .findFragmentById(R.id.detailFragmentContainer) as? TripDetailFragment
-                    val rv = detail?.view?.findViewById<RecyclerView>(R.id.rvTripDetailStops)
-                    ready = (rv?.adapter?.itemCount ?: 0) >= 2
+                    val timeline = detail?.view?.findViewById<TripPinTimelineView>(R.id.tripPinTimeline)
+                    ready = (timeline?.stopCount() ?: 0) >= 2
                 }
                 ready
             }
@@ -126,8 +126,8 @@ class TripScreensSmokeTest {
             scenario.onActivity { activity ->
                 val detail = activity.feed().childFragmentManager
                     .findFragmentById(R.id.detailFragmentContainer) as TripDetailFragment
-                val rv = detail.requireView().findViewById<RecyclerView>(R.id.rvTripDetailStops)
-                assertTrue((rv.adapter?.itemCount ?: 0) >= 2)
+                val timeline = detail.requireView().findViewById<TripPinTimelineView>(R.id.tripPinTimeline)
+                assertTrue(timeline.stopCount() >= 2)
             }
         }
     }

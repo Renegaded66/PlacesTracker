@@ -11,6 +11,7 @@ import com.d_drostes_apps.placestracker.data.Trip
 import com.d_drostes_apps.placestracker.ui.feed.FeedFragment
 import com.d_drostes_apps.placestracker.ui.newtrip.NewTripFragment
 import com.d_drostes_apps.placestracker.ui.newtrip.TripDetailFragment
+import com.d_drostes_apps.placestracker.ui.newtrip.TripPinTimelineView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.runBlocking
@@ -72,7 +73,7 @@ class TripFlowRegressionTest {
                     android.os.Bundle().apply { putBoolean("preTracking", true) }
                 )
                 val editor = editor(activity)
-                val switch = editor.requireView().findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchAutoTrip)
+                val switch = editor.requireView().findViewById<com.d_drostes_apps.placestracker.ui.newtrip.TravelTrackingToggleView>(R.id.switchAutoTrip)
                 assertTrue("Live-Tracking-Toggle muss voraktiviert sein", switch.isChecked)
             }
         }

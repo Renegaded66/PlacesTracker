@@ -9,7 +9,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 // 🌟 Schema geändert (BucketItem.folderName). Neue Migration nötig
-@Database(entities = [Entry::class, UserProfile::class, Trip::class, TripStop::class, TripLocation::class, Friend::class, BucketItem::class, WeatherCache::class], version = 52, exportSchema = false)
+@Database(entities = [Entry::class, UserProfile::class, Trip::class, TripStop::class, TripLocation::class, Friend::class, BucketItem::class, WeatherCache::class], version = 53, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun entryDao(): EntryDao
@@ -114,6 +114,25 @@ abstract fun weatherDao(): WeatherDao
             }
         }
 
+        // Migration 52 → 53: Standard-Verkehrsmittel fuer Reisen + Karten-Maennchen
+        // (Sichtbarkeit, Geschlecht, Groesse) in den App-Einstellungen.
+        private val MIGRATION_52_53 = object : Migration(52, 53) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                try {
+                    db.execSQL("ALTER TABLE trips ADD COLUMN defaultTransportMode TEXT DEFAULT NULL")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_profile ADD COLUMN showGlobeCharacter INTEGER NOT NULL DEFAULT 1")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_profile ADD COLUMN characterGender TEXT NOT NULL DEFAULT 'male'")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE user_profile ADD COLUMN characterSize TEXT NOT NULL DEFAULT 'medium'")
+                } catch (_: Exception) {}
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -122,7 +141,7 @@ abstract fun weatherDao(): WeatherDao
                     "places_tracker_db"
                 )
                     // 🌟 FIX 3: MIGRATION_46_47 zum Builder hinzugefügt!
-                    .addMigrations(MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51, MIGRATION_51_52)
+                    .addMigrations(MIGRATION_44_45, MIGRATION_45_46, MIGRATION_46_47, MIGRATION_47_48, MIGRATION_48_49, MIGRATION_49_50, MIGRATION_50_51, MIGRATION_51_52, MIGRATION_52_53)
                     .fallbackToDestructiveMigration(false)
                     .build()
                 INSTANCE = instance

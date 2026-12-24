@@ -34,7 +34,15 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
     private lateinit var switchSync: SwitchMaterial
     private lateinit var layoutSyncUsername: TextInputLayout
     private lateinit var etSyncUsername: TextInputEditText
-    
+    private lateinit var switchGlobeCharacter: SwitchMaterial
+    private lateinit var chipCharacterMale: com.google.android.material.chip.Chip
+    private lateinit var chipCharacterFemale: com.google.android.material.chip.Chip
+    private lateinit var sliderCharacterSize: com.google.android.material.slider.Slider
+    private lateinit var tvCharacterSizeLabel: android.widget.TextView
+
+    private var selectedCharacterGender: String = "male"
+    private var selectedCharacterSize: String = "medium"
+
     private var selectedLanguageCode: String = "de"
     private var selectedColor: Int = -34235 // Marken-Rotorange (#FF7A45)
 
@@ -71,6 +79,11 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
         switchSync = view.findViewById(R.id.switchSync)
         layoutSyncUsername = view.findViewById(R.id.layoutSyncUsername)
         etSyncUsername = view.findViewById(R.id.etSyncUsername)
+        switchGlobeCharacter = view.findViewById(R.id.switchGlobeCharacter)
+        chipCharacterMale = view.findViewById(R.id.chipCharacterMale)
+        chipCharacterFemale = view.findViewById(R.id.chipCharacterFemale)
+        sliderCharacterSize = view.findViewById(R.id.sliderCharacterSize)
+        tvCharacterSizeLabel = view.findViewById(R.id.tvCharacterSizeLabel)
         
         val btnPickColor = view.findViewById<LinearLayout>(R.id.btnPickColor)
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveAppSettings)
@@ -87,6 +100,14 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
                 selectedLanguageCode = it.language
                 selectedColor = it.themeColor
                 switchTimelineGallery.isChecked = it.isTimelineGalleryEnabled
+                switchGlobeCharacter.isChecked = it.showGlobeCharacter
+                selectedCharacterGender = it.characterGender
+                selectedCharacterSize = it.characterSize
+                chipCharacterMale.isChecked = selectedCharacterGender != "female"
+                chipCharacterFemale.isChecked = selectedCharacterGender == "female"
+                val sizeIndex = when (selectedCharacterSize) { "small" -> 0f; "large" -> 2f; else -> 1f }
+                sliderCharacterSize.value = sizeIndex
+                updateCharacterSizeLabel(sizeIndex.toInt())
                 switchSync.isChecked = false // Force off
                 etSyncUsername.setText(it.username)
                 layoutSyncUsername.visibility = View.GONE // Force hidden
@@ -100,6 +121,21 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
 
         switchSync.setOnCheckedChangeListener { _, isChecked ->
             layoutSyncUsername.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
+
+        chipCharacterMale.setOnClickListener {
+            selectedCharacterGender = "male"
+            chipCharacterMale.isChecked = true
+            chipCharacterFemale.isChecked = false
+        }
+        chipCharacterFemale.setOnClickListener {
+            selectedCharacterGender = "female"
+            chipCharacterFemale.isChecked = true
+            chipCharacterMale.isChecked = false
+        }
+        sliderCharacterSize.addOnChangeListener { _, value, _ ->
+            selectedCharacterSize = when (value.toInt()) { 0 -> "small"; 2 -> "large"; else -> "medium" }
+            updateCharacterSizeLabel(value.toInt())
         }
 
         languageSelector.setOnItemClickListener { _, _, position, _ ->
@@ -122,7 +158,10 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
                         language = selectedLanguageCode, 
                         themeColor = selectedColor,
                         isTimelineGalleryEnabled = switchTimelineGallery.isChecked,
-                        isSyncEnabled = false // Always false
+                        isSyncEnabled = false, // Always false
+                        showGlobeCharacter = switchGlobeCharacter.isChecked,
+                        characterGender = selectedCharacterGender,
+                        characterSize = selectedCharacterSize
                     )
                 } else {
                     UserProfile(
@@ -131,7 +170,10 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
                         language = selectedLanguageCode, 
                         themeColor = selectedColor,
                         isTimelineGalleryEnabled = switchTimelineGallery.isChecked,
-                        isSyncEnabled = false // Always false
+                        isSyncEnabled = false, // Always false
+                        showGlobeCharacter = switchGlobeCharacter.isChecked,
+                        characterGender = selectedCharacterGender,
+                        characterSize = selectedCharacterSize
                     )
                 }
                 
@@ -145,6 +187,16 @@ class AppSettingsFragment : Fragment(R.layout.fragment_app_settings) {
                 findNavController().navigateUp()
             }
         }
+    }
+
+    private fun updateCharacterSizeLabel(index: Int) {
+        tvCharacterSizeLabel.text = getString(
+            when (index) {
+                0 -> R.string.map_character_size_small
+                2 -> R.string.map_character_size_large
+                else -> R.string.map_character_size_medium
+            }
+        )
     }
 
     private fun showColorPickerDialog() {

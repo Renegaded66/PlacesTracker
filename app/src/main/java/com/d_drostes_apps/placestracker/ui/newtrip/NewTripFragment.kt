@@ -46,7 +46,6 @@ import com.d_drostes_apps.placestracker.ui.newentry.LocationPickerDialog
 import com.d_drostes_apps.placestracker.ui.newentry.MediaAdapter
 import com.d_drostes_apps.placestracker.utils.GlobeUtils
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.switchmaterial.SwitchMaterial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -82,7 +81,9 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
     /** War die geladene Reise vor dem Bearbeiten aktiv getrackt? Nur dann darf
      *  beim Speichern ohne Tracking der Service gestoppt werden. */
     private var loadedTripWasTracking = false
-    private var switchTracking: SwitchMaterial? = null
+    private var switchTracking: TravelTrackingToggleView? = null
+    private var selectedDefaultTransportMode: String? = null
+    private lateinit var containerDefaultTransport: android.widget.LinearLayout
 
     /** true, sobald die Reise + ihre Stopps geladen sind (Save erst dann erlaubt). */
     private var isTripLoadComplete = false
@@ -96,7 +97,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
     ) { permissions ->
         val granted = permissions[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             permissions[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        switchTracking?.isChecked = granted
+        switchTracking?.setChecked(granted, animate = true, notify = false)
         if (!granted) {
             context?.let {
                 Toast.makeText(it, getString(R.string.err_location_permission), Toast.LENGTH_LONG).show()
@@ -143,13 +144,15 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         
         val inputTitle = view.findViewById<android.widget.EditText>(R.id.inputTripTitle)
         val inputNotes = view.findViewById<android.widget.EditText>(R.id.inputTripNotes)
-        val switchAutoTrip = view.findViewById<SwitchMaterial>(R.id.switchAutoTrip)
+        val switchAutoTrip = view.findViewById<TravelTrackingToggleView>(R.id.switchAutoTrip)
+        containerDefaultTransport = view.findViewById(R.id.llDefaultTransportModes)
+        setupDefaultTransportSelector()
         // Reise-Tracker-Einstieg (Dashboard -> Plus -> Trip -> Reise Tracker):
         // Live-Tracking ist dort der Zweck der Reise -> Toggle voraktivieren.
         // Bewusst VOR setupDirtyTracking, damit das keinen "ungespeichert"-Zustand erzeugt.
         val preTracking = arguments?.getBoolean("preTracking") ?: false
         if (editingTripId == -1 && preTracking) {
-            switchAutoTrip.isChecked = true
+            switchAutoTrip.setChecked(true, animate = false, notify = false)
         }
         //val switchPublicTrip = view.findViewById<SwitchMaterial>(R.id.switchPublicTrip)
         val rvStops = view.findViewById<RecyclerView>(R.id.rvTripStops)
@@ -238,7 +241,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         // Freigabe aktiviert, sofort nachfragen statt spaeter im Service eine
         // SecurityException auszuloesen.
         switchTracking = switchAutoTrip
-        switchAutoTrip.setOnCheckedChangeListener { _, checked ->
+        switchAutoTrip.setOnCheckedChangeListener { checked ->
             markDirty()
             if (checked && !suppressSwitchListener && !hasLocationPermission()) {
                 locationPermissionLauncher.launch(
@@ -347,8 +350,10 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     inputNotes.setText(it.notes)
                     loadedTripWasTracking = it.isTrackingActive
                     suppressSwitchListener = true
-                    switchAutoTrip.isChecked = it.isTrackingActive
+                    switchAutoTrip.setChecked(it.isTrackingActive, animate = false, notify = false)
                     suppressSwitchListener = false
+                    selectedDefaultTransportMode = it.defaultTransportMode
+                    renderDefaultTransportSelector()
 
                     // Zeitraum laden (Start + optionales Ende)
                     tripStartDate.timeInMillis = it.date
@@ -486,6 +491,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
                     date = tripStartDate.timeInMillis,
                     endDate = tripEndDate,
                     coverImage = tripCoverImagePath,
+                    defaultTransportMode = selectedDefaultTransportMode,
                     isTrackingActive = isTrackingNow && trackingAllowed,
                     isAutoTrip = isTrackingNow && trackingAllowed,
                     rating = ratingBar.rating,
@@ -552,6 +558,65 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
         }
     }
 
+    private fun setupDefaultTransportSelector() {
+        val density = resources.displayMetrics.density
+        val primary = com.google.android.material.color.MaterialColors.getColor(
+            containerDefaultTransport, androidx.appcompat.R.attr.colorPrimary, android.graphics.Color.parseColor("#FF7A45")
+        )
+        val onPrimary = com.google.android.material.color.MaterialColors.getColor(
+            containerDefaultTransport, com.google.android.material.R.attr.colorOnPrimary, android.graphics.Color.BLACK
+        )
+        val surfaceVar = com.google.android.material.color.MaterialColors.getColor(
+            containerDefaultTransport, com.google.android.material.R.attr.colorSurfaceVariant, android.graphics.Color.parseColor("#2A2D33")
+        )
+        val onSurfaceVar = com.google.android.material.color.MaterialColors.getColor(
+            containerDefaultTransport, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.LTGRAY
+        )
+        containerDefaultTransport.removeAllViews()
+        TransportModes.options.forEach { option ->
+            val btn = android.widget.ImageButton(requireContext()).apply {
+                val size = (48 * density).toInt()
+                layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply {
+                    marginStart = (4 * density).toInt()
+                    marginEnd = (4 * density).toInt()
+                }
+                setImageResource(option.iconRes)
+                background = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.bg_transport_circle)?.mutate()
+                contentDescription = getString(option.labelRes)
+                tag = option.key
+                setOnClickListener { clicked ->
+                    selectedDefaultTransportMode = if (selectedDefaultTransportMode == option.key) null else option.key
+                    renderDefaultTransportSelector()
+                    markDirty()
+                    com.d_drostes_apps.placestracker.utils.Feedback.tick(clicked)
+                    com.d_drostes_apps.placestracker.utils.MicroInteractions.popIn(clicked, 90)
+                }
+            }
+            // Referenzen fuer das Einfaerben merken
+            btn.setTag(R.id.llDefaultTransportModes, Triple(primary, onPrimary, Pair(surfaceVar, onSurfaceVar)))
+            containerDefaultTransport.addView(btn)
+        }
+        renderDefaultTransportSelector()
+    }
+
+    private fun renderDefaultTransportSelector() {
+        if (!::containerDefaultTransport.isInitialized) return
+        val density = resources.displayMetrics.density
+        for (i in 0 until containerDefaultTransport.childCount) {
+            val child = containerDefaultTransport.getChildAt(i) as? android.widget.ImageButton ?: continue
+            val colors = child.getTag(R.id.llDefaultTransportModes) as? Triple<Int, Int, Pair<Int, Int>> ?: continue
+            val (primary, onPrimary, surfacePair) = colors
+            val (surfaceVar, onSurfaceVar) = surfacePair
+            val selected = child.tag == selectedDefaultTransportMode
+            val states = android.content.res.ColorStateList.valueOf(if (selected) primary else surfaceVar)
+            child.backgroundTintList = states
+            child.imageTintList = android.content.res.ColorStateList.valueOf(if (selected) onPrimary else onSurfaceVar)
+            child.elevation = if (selected) 5f * density else 0f
+            child.scaleX = if (selected) 1f else 0.94f
+            child.scaleY = if (selected) 1f else 0.94f
+        }
+    }
+
     private fun updateStartDateDisplay() {
         val sdf = SimpleDateFormat("dd. MMMM yyyy", Locale.getDefault())
         tvStartDateDisplay.text = sdf.format(tripStartDate.time)
@@ -580,7 +645,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
             ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
-    private fun setupDirtyTracking(inputTitle: android.widget.EditText, inputNotes: android.widget.EditText, switchAutoTrip: SwitchMaterial) {
+    private fun setupDirtyTracking(inputTitle: android.widget.EditText, inputNotes: android.widget.EditText, switchAutoTrip: TravelTrackingToggleView) {
         inputTitle.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -591,7 +656,7 @@ class NewTripFragment : Fragment(R.layout.fragment_new_trip) {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) { markDirty() }
         })
-        switchAutoTrip.setOnCheckedChangeListener { _, _ -> markDirty() }
+        switchAutoTrip.setOnCheckedChangeListener { markDirty() }
         ratingBar.setOnRatingBarChangeListener { _, _, _ -> markDirty() }
     }
 

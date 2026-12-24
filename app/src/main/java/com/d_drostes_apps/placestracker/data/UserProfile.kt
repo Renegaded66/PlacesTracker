@@ -18,5 +18,8 @@ data class UserProfile(
     val themeColor: Int = -34235, // Marken-Rotorange (#FF7A45)
     val isSyncEnabled: Boolean = false,
     val supabaseUserId: String? = null,
-    val lastSyncTime: Long = 0
+    val lastSyncTime: Long = 0,
+    val showGlobeCharacter: Boolean = true,
+    val characterGender: String = "male",
+    val characterSize: String = "medium"
 )

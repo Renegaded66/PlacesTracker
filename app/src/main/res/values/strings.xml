@@ -463,4 +463,23 @@
     <string name="city_search_hint">Stadt suchen…</string>
     <string name="city_search_no_results">Keine Stadt gefunden</string>
     <string name="city_search_attribution">Städtedaten: GeoNames (CC BY 4.0)</string>
+
+    <string name="transport_boat">Boot</string>
+    <string name="transport_default_title">Standard-Verkehrsmittel</string>
+    <string name="transport_default_hint">Optional – gilt für Abschnitte ohne eigenes Verkehrsmittel</string>
+    <string name="transport_picker_title">Verkehrsmittel für diesen Abschnitt</string>
+    <string name="transport_apply_all">Für die ganze Reise übernehmen</string>
+    <string name="transport_apply_confirm">Übernehmen</string>
+    <string name="map_character_section">Männchen auf der Karte</string>
+    <string name="map_character_show">Männchen anzeigen</string>
+    <string name="map_character_gender">Geschlecht</string>
+    <string name="map_character_male">Männlich</string>
+    <string name="map_character_female">Weiblich</string>
+    <string name="map_character_size">Größe</string>
+    <string name="map_character_size_small">Klein</string>
+    <string name="map_character_size_medium">Mittel</string>
+    <string name="map_character_size_large">Groß</string>
+    <string name="live_tracking_pill">Live-Tracking aktiv</string>
+    <string name="live_tracking_card_banner">LIVE · Wird gerade aufgezeichnet</string>
+
 </resources>

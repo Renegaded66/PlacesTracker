@@ -37,6 +37,7 @@ import com.d_drostes_apps.placestracker.data.FeedItem
 import com.d_drostes_apps.placestracker.data.Trip
 import com.d_drostes_apps.placestracker.data.TripStop
 import com.d_drostes_apps.placestracker.ui.newtrip.TripDetailFragment
+import com.d_drostes_apps.placestracker.ui.newtrip.TransportPickerDialog
 import com.d_drostes_apps.placestracker.ui.newtrip.TripStopDetailFragment
 import com.d_drostes_apps.placestracker.utils.GlobeUtils
 import com.d_drostes_apps.placestracker.utils.FabVisibilityRules
@@ -80,6 +81,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         if (::cesiumWebView.isInitialized) {
             cesiumWebView.post { updateGlobeData() }
         }
+        startUserLocationUpdates()
     }
 
     private lateinit var recycler: RecyclerView
@@ -112,6 +114,13 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
     private lateinit var detailContainer: View
     private var detailSheetBehavior: BottomSheetBehavior<View>? = null
     private lateinit var feedEmptyState: View
+
+    // Comic-Maennchen auf dem Globus: Konfiguration + letzter GPS-Fix
+    private var charVisible = true
+    private var charGender = "male"
+    private var charSize = "medium"
+    private var lastUserLat: Double? = null
+    private var lastUserLon: Double? = null
 
     private var selectedAutoTripUris = mutableListOf<Uri>()
 
@@ -376,6 +385,13 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                     }
                     profile?.countryCode?.let { tvGlobalFlag.text = getFlagEmoji(it) }
 
+                    profile?.let { p ->
+                        charVisible = p.showGlobeCharacter
+                        charGender = p.characterGender
+                        charSize = p.characterSize
+                        pushCharacterConfig()
+                    }
+
                     btnTimelineGallery.visibility = if (profile?.isTimelineGalleryEnabled == true) View.VISIBLE else View.GONE
                 }
             }
@@ -532,6 +548,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
         setupViewMode(view)
         maybeShowOnboardingHint(view)
         setupNavigationResults()
+        startUserLocationUpdates()
 
         // Process-Death-/Config-Restore bereinigen: Android stellt die View-Sichtbarkeit
         // aus dem SavedState wieder her (detailContainer war sichtbar) und legt alte
@@ -961,6 +978,64 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             .show()
     }
 
+    private fun pushCharacterConfig() {
+        if (!::cesiumWebView.isInitialized || !globePageReady) return
+        cesiumWebView.evaluateJavascript(
+            "javascript:if(window.setCharacterConfig) window.setCharacterConfig($charVisible, '$charGender', '$charSize');",
+            null
+        )
+    }
+
+    private fun sendUserLocation(lat: Double, lon: Double) {
+        if (!::cesiumWebView.isInitialized || !globePageReady) return
+        cesiumWebView.evaluateJavascript(
+            "javascript:if(window.setUserLocation) window.setUserLocation($lat, $lon);",
+            null
+        )
+    }
+
+    /** Holt den aktuellen GPS-Standort (nur wenn die Freigabe bereits erteilt ist). */
+    private fun startUserLocationUpdates() {
+        val ctx = context ?: return
+        val fine = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val coarse = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!fine && !coarse) return
+        try {
+            val client = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(ctx)
+            client.getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, null)
+                .addOnSuccessListener { loc: android.location.Location? ->
+                    if (loc != null && isAdded) {
+                        lastUserLat = loc.latitude
+                        lastUserLon = loc.longitude
+                        sendUserLocation(loc.latitude, loc.longitude)
+                    }
+                }
+        } catch (_: Exception) {}
+    }
+
+    /** Verbindungslinie im Dashboard angetippt -> Verkehrsmittel direkt setzen. */
+    private fun showTransportPickerOnDashboard(stopId: Int) {
+        if (!isAdded) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val app = requireActivity().application as PlacesApplication
+            val dao = app.database.tripDao()
+            val stop = dao.getStopById(stopId) ?: return@launch
+            val trip = dao.getTripById(stop.tripId)
+            val effective = if (!stop.transportMode.isNullOrBlank()) stop.transportMode else trip?.defaultTransportMode
+            TransportPickerDialog(requireContext()).show(effective) { mode, applyAll ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    if (applyAll) {
+                        dao.updateAllTransportModes(stop.tripId, mode)
+                        dao.updateDefaultTransportMode(stop.tripId, if (mode == "none") null else mode)
+                    } else {
+                        dao.updateTransportMode(stopId, mode)
+                    }
+                    updateGlobeData()
+                }
+            }
+        }
+    }
+
     private fun setupCesiumWebView() {
         cesiumWebView.settings.apply {
             javaScriptEnabled = true
@@ -989,6 +1064,21 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
             }
             @JavascriptInterface
             fun checkAndMarkSpun(): Boolean = GlobeUtils.checkAndMarkSpun()
+
+            /** Tipp auf eine Verbindungslinie: Verkehrsmittel fuer den Abschnitt waehlen. */
+            @JavascriptInterface
+            fun onTransportLineClicked(stopId: String, tripId: String) {
+                activity?.runOnUiThread {
+                    val sid = stopId.toIntOrNull() ?: return@runOnUiThread
+                    val tid = tripId.toIntOrNull()
+                    val detail = childFragmentManager.findFragmentById(R.id.detailFragmentContainer) as? TripDetailFragment
+                    if (detail != null && isAdded && (tid == null || detail.currentTripId() == tid)) {
+                        detail.showTransportPickerForStop(sid)
+                    } else {
+                        showTransportPickerOnDashboard(sid)
+                    }
+                }
+            }
 
             /** Stopp-Pin in der Trip-Detail-Route: Sheet auf Halbansicht + Liste dorthin scrollen. */
             @JavascriptInterface
@@ -1022,6 +1112,9 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                 pendingGlobeZoom?.let { it() }
                 pendingGlobeZoom = null
                 updateGlobeData()
+                pushCharacterConfig()
+                lastUserLat?.let { lat -> lastUserLon?.let { lon -> sendUserLocation(lat, lon) } }
+                startUserLocationUpdates()
                 // Offenes Trip-Detail (inline) hat seine Route evtl. gesetzt, bevor
                 // Cesium fertig geladen war -> Route jetzt deterministisch nachziehen.
                 (childFragmentManager.findFragmentById(R.id.detailFragmentContainer) as? TripDetailFragment)
@@ -1083,6 +1176,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                         obj.put("type", "trip")
                         obj.put("id", item.id)
                         obj.put("title", item.trip.title)
+                        obj.put("defaultTransportMode", item.trip.defaultTransportMode ?: "")
                         val sdf = SimpleDateFormat("dd.MM.yy - HH:mm", Locale.getDefault())
                         obj.put("date", sdf.format(Date(item.date)))
                         val stopsArray = JSONArray()
@@ -1095,6 +1189,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
                                         sObj.put("lat", coords[0].toDouble())
                                         sObj.put("lon", coords[1].toDouble())
                                         sObj.put("image", GlobeUtils.getBase64Thumbnail(stop.coverImage ?: stop.media.firstOrNull()))
+                                        sObj.put("transportMode", stop.transportMode ?: "")
                                         stopsArray.put(sObj)
                                     }
                                 }

@@ -75,6 +75,9 @@ interface TripDao {
     @Query("UPDATE trip_stops SET transportMode = :mode WHERE tripId = :tripId")
     suspend fun updateAllTransportModes(tripId: Int, mode: String?)
 
+    @Query("UPDATE trips SET defaultTransportMode = :mode WHERE id = :tripId")
+    suspend fun updateDefaultTransportMode(tripId: Int, mode: String?)
+
     // TripLocation methods
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLocation(location: TripLocation)

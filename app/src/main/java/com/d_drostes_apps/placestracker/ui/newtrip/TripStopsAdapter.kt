@@ -228,14 +228,7 @@ class TripStopsAdapter(
         private val btnTransport: ImageButton = view.findViewById(R.id.btnTransportAction)
 
         fun bind(item: TripItem.Transport) {
-            val iconRes = when(item.mode) {
-                "car" -> android.R.drawable.ic_menu_directions
-                "bike" -> android.R.drawable.ic_menu_mylocation
-                "plane" -> android.R.drawable.ic_menu_send
-                "train" -> android.R.drawable.ic_menu_slideshow
-                "walk" -> android.R.drawable.ic_menu_compass
-                else -> R.drawable.ic_add
-            }
+            val iconRes = if (item.mode == null) R.drawable.ic_add else TransportModes.iconRes(item.mode)
             btnTransport.setImageResource(iconRes)
             btnTransport.setOnClickListener { onTransportClick(item.toStopId, item.mode) }
         }

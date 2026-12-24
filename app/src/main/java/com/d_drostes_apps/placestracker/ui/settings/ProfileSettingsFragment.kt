@@ -17,6 +17,7 @@ import com.d_drostes_apps.placestracker.R
 import com.d_drostes_apps.placestracker.data.UserProfile
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -98,11 +99,20 @@ class ProfileSettingsFragment : Fragment(R.layout.fragment_profile_settings) {
             }
 
             lifecycleScope.launch {
-                userDao.insertOrUpdate(UserProfile(
-                    username = name, 
+                // Bestehende Einstellungen (Sprache, Theme, Karten-Maennchen ...)
+                // beim Profil-Speichern erhalten — sonst wuerden sie auf Defaults
+                // zurueckgesetzt.
+                val existing = userDao.getUserProfile().firstOrNull()
+                val updated = existing?.copy(
+                    username = name,
                     profilePicturePath = selectedProfilePicPath,
                     countryCode = selectedCountryCode
-                ))
+                ) ?: UserProfile(
+                    username = name,
+                    profilePicturePath = selectedProfilePicPath,
+                    countryCode = selectedCountryCode
+                )
+                userDao.insertOrUpdate(updated)
                 Toast.makeText(requireContext(), R.string.profile_saved, Toast.LENGTH_SHORT).show()
                 findNavController().navigateUp()
             }
